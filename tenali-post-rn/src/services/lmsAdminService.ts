@@ -681,6 +681,7 @@ class LmsAdminServiceClass {
     status?: string;
     folderId?: string | null;
     mediumCode?: string;
+    shuffleQuestions?: boolean;
   }): Promise<LmsLiveTest> {
     await this.hydrate();
     const t: LmsLiveTest = {
@@ -694,6 +695,7 @@ class LmsAdminServiceClass {
       attemptsCount: 0,
       folderId: params.folderId ?? null,
       mediumCode: params.mediumCode ?? 'en',
+      shuffleQuestions: Boolean(params.shuffleQuestions ?? false),
       createdAt: new Date().toISOString(),
     };
     this._liveTests.unshift(t);
@@ -705,9 +707,56 @@ class LmsAdminServiceClass {
   async updateLiveTest(test: LmsLiveTest): Promise<void> {
     await this.hydrate();
     const idx = this._liveTests.findIndex((t) => t.id === test.id);
-    if (idx !== -1) this._liveTests[idx] = test;
+    if (idx !== -1) {
+      const prev = this._liveTests[idx];
+      // Once a live test is closed, it cannot be re-opened or re-published
+      const nextStatus = prev.status === 'closed' ? 'closed' : test.status;
+      this._liveTests[idx] = { ...test, status: nextStatus };
+    }
     await this._persist();
     DataSync.emit('liveTests');
+  }
+
+  async duplicateAndShuffleLiveTest(testId: string): Promise<LmsLiveTest | null> {
+    await this.hydrate();
+    const orig = this._liveTests.find((t) => t.id === testId);
+    if (!orig) return null;
+
+    const newTestId = uid();
+    const origQs = this._liveTestQuestions
+      .filter((q) => q.testId === testId)
+      .map((q) => ({ ...q }));
+
+    for (let i = origQs.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [origQs[i], origQs[j]] = [origQs[j], origQs[i]];
+    }
+
+    const clonedQs: LmsLiveTestQuestion[] = origQs.map((q, idx) => ({
+      ...q,
+      id: uid(),
+      testId: newTestId,
+      questionKey: `Q${idx + 1}`,
+      displayOrder: idx + 1,
+    }));
+
+    const newTest: LmsLiveTest = {
+      ...orig,
+      id: newTestId,
+      title: `${orig.title} (Shuffled)`,
+      status: 'draft',
+      answersReleased: false,
+      attemptsCount: 0,
+      questionCount: clonedQs.length,
+      shuffleQuestions: true,
+      createdAt: new Date().toISOString(),
+    };
+
+    this._liveTests.unshift(newTest);
+    this._liveTestQuestions.push(...clonedQs);
+    await this._persist();
+    DataSync.emit('liveTests');
+    return newTest;
   }
 
   async deleteLiveTest(testId: string): Promise<void> {
@@ -784,8 +833,31 @@ class LmsAdminServiceClass {
       .map((s, idx) => ({ ...s, rank: idx + 1 }));
   }
 
+  async hasUserSubmittedLiveTest(
+    testId: string,
+    user?: { id?: string | null; email?: string | null; phoneNumber?: string | null } | null
+  ): Promise<LmsLiveTestSubmission | null> {
+    await this.hydrate();
+    const subs = await this.getLiveTestSubmissions(testId);
+    const match = subs.find(
+      (s) =>
+        (user?.id && s.userId === user.id) ||
+        (user?.email && s.email && s.email.toLowerCase() === user.email.toLowerCase()) ||
+        (user?.phoneNumber && s.phoneNumber === user.phoneNumber)
+    );
+    return match ?? null;
+  }
+
   async recordLiveTestSubmission(sub: LmsLiveTestSubmission): Promise<void> {
     await this.hydrate();
+    const existing = this._liveTestSubmissions.some(
+      (s) =>
+        s.testId === sub.testId &&
+        ((sub.userId && s.userId === sub.userId) ||
+          (sub.email && s.email && s.email.toLowerCase() === sub.email.toLowerCase()) ||
+          (sub.phoneNumber && s.phoneNumber === sub.phoneNumber))
+    );
+    if (existing) return;
     this._liveTestSubmissions.unshift(sub);
     await this._persist();
     DataSync.emit('liveTests');

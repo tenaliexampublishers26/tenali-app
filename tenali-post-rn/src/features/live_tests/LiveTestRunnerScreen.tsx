@@ -63,7 +63,11 @@ export const LiveTestRunnerScreen: React.FC = () => {
       );
       setSubmitModalOpen(false);
       if (sub) {
-        navigation.replace('LiveTestResult', { submission: sub });
+        navigation.replace('LiveTestResult', {
+          submission: sub,
+          test: currentTest,
+          resultsReleased: Boolean(currentTest?.isResultsPublished),
+        });
       }
     } finally {
       setSubmitting(false);

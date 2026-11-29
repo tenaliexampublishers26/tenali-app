@@ -259,6 +259,7 @@ export interface LmsLiveTest {
   attemptsCount: number;
   folderId?: string | null;
   mediumCode?: string;
+  shuffleQuestions?: boolean;
   createdAt: string;
 }
 
@@ -274,6 +275,7 @@ export function lmsLiveTestFromJson(json: Record<string, any>): LmsLiveTest {
     attemptsCount: Number(json.attempts_count ?? 0),
     folderId: json.folder_id ?? json.folderId ?? null,
     mediumCode: String(json.medium_code ?? json.mediumCode ?? 'en'),
+    shuffleQuestions: Boolean(json.shuffle_questions ?? json.shuffleQuestions ?? false),
     createdAt: json.created_at ? String(json.created_at) : new Date().toISOString(),
   };
 }

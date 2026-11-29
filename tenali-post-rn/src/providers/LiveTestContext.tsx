@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { LiveTest, LiveTestSubmission, Question } from '../models';
+import { AuthService } from '../services/authService';
 import { DataService } from '../services/dataService';
+import { LmsAdminService } from '../services/lmsAdminService';
 
 interface LiveTestContextValue {
   liveTests: LiveTest[];
@@ -73,6 +75,14 @@ export const LiveTestProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const startLiveTest = async (test: LiveTest) => {
+    const existingSub = await LmsAdminService.hasUserSubmittedLiveTest(
+      test.id,
+      AuthService.currentUser
+    );
+    if (existingSub) {
+      setErrorMessage('You have already attempted this live test. Only one attempt is allowed.');
+      return false;
+    }
     if (timerRef.current) clearInterval(timerRef.current);
     setCurrentTest(test);
     setIsSubmitted(false);

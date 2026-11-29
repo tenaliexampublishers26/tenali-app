@@ -60,6 +60,7 @@ export const AdminLiveTestsScreen: React.FC = () => {
     deleteLiveTestFolder,
     createLiveTest,
     updateLiveTest,
+    duplicateAndShuffleLiveTest,
     deleteLiveTest,
     getLiveTestQuestions,
     addLiveTestQuestion,
@@ -82,6 +83,7 @@ export const AdminLiveTestsScreen: React.FC = () => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [selectedMediumCode, setSelectedMediumCode] = useState('en');
+  const [shuffleQuestions, setShuffleQuestions] = useState(false);
 
   // Add Language Modal
   const [langModal, setLangModal] = useState(false);
@@ -411,7 +413,8 @@ export const AdminLiveTestsScreen: React.FC = () => {
               </View>
               <Text style={styles.desc}>{t.description}</Text>
               <Text style={styles.meta}>
-                {t.questionCount} Questions • {(t.mediumCode || 'en').toUpperCase()} • Submissions: {t.attemptsCount} • Answers:{' '}
+                {t.questionCount} Questions • {(t.mediumCode || 'en').toUpperCase()} • Submissions: {t.attemptsCount} •{' '}
+                Shuffle: {t.shuffleQuestions ? 'ON' : 'OFF'} • Answers:{' '}
                 {t.answersReleased ? 'Released' : 'Hidden'}
               </Text>
 
@@ -432,27 +435,76 @@ export const AdminLiveTestsScreen: React.FC = () => {
                 >
                   <Text style={styles.smallBtnText}>Questions ({t.questionCount})</Text>
                 </TouchableOpacity>
+                {t.status === 'closed' ? (
+                  <View style={[styles.smallBtn, { backgroundColor: AppColors.errorRedBg }]}>
+                    <Text style={[styles.smallBtnText, { color: AppColors.errorRed }]}>
+                      Closed (Locked)
+                    </Text>
+                  </View>
+                ) : t.status === 'published' ? (
+                  <TouchableOpacity
+                    style={styles.smallBtn}
+                    onPress={() =>
+                      confirmDelete(
+                        'Close Live Test?',
+                        `Close "${t.title}"? Once closed, it cannot be re-published.`,
+                        () => updateLiveTest({ ...t, status: 'closed' })
+                      )
+                    }
+                  >
+                    <Text style={styles.smallBtnText}>Close Test</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.smallBtn}
+                    onPress={() => updateLiveTest({ ...t, status: 'published' })}
+                  >
+                    <Text style={styles.smallBtnText}>Publish</Text>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity
-                  style={styles.smallBtn}
+                  style={[
+                    styles.smallBtn,
+                    t.shuffleQuestions && { backgroundColor: AppColors.goldGradientStart },
+                  ]}
                   onPress={() =>
-                    updateLiveTest({
-                      ...t,
-                      status: t.status === 'published' ? 'closed' : 'published',
-                    })
+                    updateLiveTest({ ...t, shuffleQuestions: !t.shuffleQuestions })
                   }
                 >
                   <Text style={styles.smallBtnText}>
-                    {t.status === 'published' ? 'Close Test' : 'Publish'}
+                    Shuffle: {t.shuffleQuestions ? 'ON' : 'OFF'}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.smallBtn}
+                  onPress={async () => {
+                    const created = await duplicateAndShuffleLiveTest(t.id);
+                    if (created) {
+                      Alert.alert(
+                        'Shuffled Copy Created',
+                        `"${created.title}" is saved as Draft with shuffled MCQs.`
+                      );
+                    }
+                  }}
+                >
+                  <Text style={styles.smallBtnText}>Duplicate & Shuffle</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.smallBtn,
+                    t.answersReleased && { backgroundColor: AppColors.successGreenBg },
+                  ]}
                   onPress={() =>
                     updateLiveTest({ ...t, answersReleased: !t.answersReleased })
                   }
                 >
-                  <Text style={styles.smallBtnText}>
-                    {t.answersReleased ? 'Hide Keys' : 'Release Keys'}
+                  <Text
+                    style={[
+                      styles.smallBtnText,
+                      t.answersReleased && { color: AppColors.successGreen },
+                    ]}
+                  >
+                    {t.answersReleased ? 'Results Revealed ✓' : 'Reveal Results'}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -555,6 +607,24 @@ export const AdminLiveTestsScreen: React.FC = () => {
                 <Text style={styles.medText}>+ Add Language</Text>
               </TouchableOpacity>
             </ScrollView>
+            <Text style={styles.fieldLabel}>Shuffle MCQs for Students</Text>
+            <View style={styles.medRow}>
+              <TouchableOpacity
+                style={[styles.medChip, !shuffleQuestions && styles.medChipActive]}
+                onPress={() => setShuffleQuestions(false)}
+              >
+                <Text style={[styles.medText, !shuffleQuestions && { color: '#fff' }]}>OFF</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.medChip, shuffleQuestions && styles.medChipActive]}
+                onPress={() => setShuffleQuestions(true)}
+              >
+                <Text style={[styles.medText, shuffleQuestions && { color: '#fff' }]}>
+                  ON (Shuffle Order)
+                </Text>
+              </TouchableOpacity>
+            </View>
+
             <View style={styles.modalBtns}>
               <TouchableOpacity
                 onPress={() => setCreateModal(false)}
@@ -573,9 +643,11 @@ export const AdminLiveTestsScreen: React.FC = () => {
                     status: 'published',
                     folderId: currentFolderId,
                     mediumCode: selectedMediumCode,
+                    shuffleQuestions,
                   });
                   setTitle('');
                   setDescription('');
+                  setShuffleQuestions(false);
                   setCreateModal(false);
                 }}
               >

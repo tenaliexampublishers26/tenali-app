@@ -94,8 +94,10 @@ interface LmsAdminContextValue {
     status?: string;
     folderId?: string | null;
     mediumCode?: string;
+    shuffleQuestions?: boolean;
   }) => Promise<LmsLiveTest>;
   updateLiveTest: (test: LmsLiveTest) => Promise<void>;
+  duplicateAndShuffleLiveTest: (testId: string) => Promise<LmsLiveTest | null>;
   deleteLiveTest: (testId: string) => Promise<void>;
   getLiveTestQuestions: (testId: string) => Promise<LmsLiveTestQuestion[]>;
   addLiveTestQuestion: (q: LmsLiveTestQuestion) => Promise<void>;
@@ -333,6 +335,7 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
     status?: string;
     folderId?: string | null;
     mediumCode?: string;
+    shuffleQuestions?: boolean;
   }) => {
     const t = await LmsAdminService.createLiveTest(params);
     setLiveTests(await LmsAdminService.getLiveTests());
@@ -342,6 +345,12 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
   const updateLiveTest = async (test: LmsLiveTest) => {
     await LmsAdminService.updateLiveTest(test);
     setLiveTests(await LmsAdminService.getLiveTests());
+  };
+
+  const duplicateAndShuffleLiveTest = async (testId: string) => {
+    const created = await LmsAdminService.duplicateAndShuffleLiveTest(testId);
+    setLiveTests(await LmsAdminService.getLiveTests());
+    return created;
   };
 
   const deleteLiveTest = async (testId: string) => {
@@ -460,6 +469,7 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
         deleteLiveTestFolder,
         createLiveTest,
         updateLiveTest,
+        duplicateAndShuffleLiveTest,
         deleteLiveTest,
         getLiveTestQuestions,
         addLiveTestQuestion,

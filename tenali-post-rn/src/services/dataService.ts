@@ -173,6 +173,10 @@ class DataServiceClass {
   }
 
   async getLiveTests(): Promise<LiveTest[]> {
+    await Promise.all([
+      AdminService.reloadFromStorage(),
+      LmsAdminService.reloadFromStorage(),
+    ]);
     let remoteTests: LiveTest[] = [];
     if (this._useRemoteSupabase && SupabaseService.client) {
       try {
@@ -224,13 +228,24 @@ class DataServiceClass {
   }
 
   async getLiveTestQuestions(testId: string): Promise<Question[]> {
-    const lmsQs = await LmsAdminService.getLiveTestQuestions(testId);
+    const [lmsTests, lmsQs] = await Promise.all([
+      LmsAdminService.getLiveTests(),
+      LmsAdminService.getLiveTestQuestions(testId),
+    ]);
     if (lmsQs.length > 0) {
-      return lmsQs.map((q, idx) => ({
+      const targetTest = lmsTests.find((t) => t.id === testId);
+      const list = [...lmsQs];
+      if (targetTest?.shuffleQuestions) {
+        for (let i = list.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [list[i], list[j]] = [list[j], list[i]];
+        }
+      }
+      return list.map((q, idx) => ({
         id: q.id,
         chapterId: testId,
         examId: 'mts',
-        languageCode: 'en',
+        languageCode: targetTest?.mediumCode || 'en',
         questionText: q.questionText,
         optionA: q.optionA,
         optionB: q.optionB,
@@ -239,7 +254,7 @@ class DataServiceClass {
         correctOption: null,
         explanation: null,
         postalRuleRef: null,
-        questionNumber: q.displayOrder || idx + 1,
+        questionNumber: idx + 1,
         difficulty: 'Medium',
         isPublished: true,
       }));
