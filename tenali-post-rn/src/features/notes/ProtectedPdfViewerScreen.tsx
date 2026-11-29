@@ -1,7 +1,9 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRoute } from '@react-navigation/native';
 import * as ScreenCapture from 'expo-screen-capture';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { AppColors, AppStyles } from '../../core/theme';
@@ -13,30 +15,108 @@ export const ProtectedPdfViewerScreen: React.FC = () => {
   const route = useRoute<any>();
   const note: StudyNote | undefined = route.params?.note;
   const { user } = useAuth();
+  const canDownload = Boolean(note?.allowDownload);
 
   useEffect(() => {
-    ScreenCapture.preventScreenCaptureAsync().catch(() => {});
+    if (!canDownload) {
+      ScreenCapture.preventScreenCaptureAsync().catch(() => {});
+    }
     return () => {
       ScreenCapture.allowScreenCaptureAsync().catch(() => {});
     };
-  }, []);
+  }, [canDownload]);
 
-  const viewerUrl = note?.fileUrl
-    ? `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(note.fileUrl)}`
+  const rawUrl = note?.fileUrl?.trim() || '';
+  const isLocalOrDataUrl =
+    rawUrl.startsWith('data:') || rawUrl.startsWith('blob:') || rawUrl.startsWith('file:');
+
+  const webSrc = rawUrl
+    ? isLocalOrDataUrl || rawUrl.toLowerCase().includes('.pdf')
+      ? canDownload
+        ? rawUrl
+        : `${rawUrl}${rawUrl.includes('#') ? '' : '#toolbar=0'}`
+      : `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(rawUrl)}`
     : null;
+
+  const nativeViewerUrl = rawUrl
+    ? isLocalOrDataUrl
+      ? rawUrl
+      : `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(rawUrl)}`
+    : null;
+
+  const handleDownload = async () => {
+    if (!rawUrl || !canDownload) return;
+    const safeName = `${(note?.title || 'Study_Note').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const link = document.createElement('a');
+      link.href = rawUrl;
+      link.download = safeName;
+      link.target = '_blank';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
+
+    try {
+      let fileUri = rawUrl;
+      if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
+        const dl = await FileSystem.downloadAsync(rawUrl, `${FileSystem.cacheDirectory}${safeName}`);
+        fileUri = dl.uri;
+      }
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(fileUri, {
+          mimeType: 'application/pdf',
+          dialogTitle: note?.title || 'Download PDF',
+        });
+      }
+    } catch (e: any) {
+      Alert.alert('Download Error', e?.message ?? 'Could not download PDF.');
+    }
+  };
 
   return (
     <View style={AppStyles.screenContainer}>
-      <TenaliTopAppBar title={note?.title || 'Protected PDF'} showBack />
+      <TenaliTopAppBar
+        title={note?.title || 'Study Material'}
+        showBack
+        rightAction={
+          canDownload && rawUrl ? (
+            <TouchableOpacity style={styles.dlBtn} onPress={handleDownload}>
+              <Ionicons name="download-outline" size={16} color="#fff" />
+              <Text style={styles.dlBtnText}>Download</Text>
+            </TouchableOpacity>
+          ) : undefined
+        }
+      />
       <View style={styles.banner}>
-        <Ionicons name="shield-checkmark" size={14} color={AppColors.goldGradientEnd} />
+        <Ionicons
+          name={canDownload ? 'download-outline' : 'shield-checkmark'}
+          size={14}
+          color={AppColors.goldGradientEnd}
+        />
         <Text style={styles.bannerText}>
-          Protected View • Screenshots Disabled • {user?.email || 'Candidate'}
+          {canDownload
+            ? `Downloadable • ${user?.email || 'Candidate'}`
+            : `Preview Only • Screenshots Disabled • ${user?.email || 'Candidate'}`}
         </Text>
       </View>
 
-      {viewerUrl ? (
-        <WebView source={{ uri: viewerUrl }} style={{ flex: 1 }} startInLoadingState />
+      {rawUrl ? (
+        Platform.OS === 'web' ? (
+          React.createElement('iframe', {
+            src: webSrc || rawUrl,
+            title: note?.title || 'Study PDF',
+            style: { width: '100%', height: '100%', border: 'none', flex: 1, backgroundColor: '#FAF7EE' },
+          })
+        ) : (
+          <WebView
+            source={{ uri: nativeViewerUrl || rawUrl }}
+            style={{ flex: 1 }}
+            startInLoadingState
+          />
+        )
       ) : (
         <View style={styles.center}>
           <Ionicons name="document-lock-outline" size={56} color={AppColors.primaryNavy} />
@@ -52,6 +132,16 @@ export const ProtectedPdfViewerScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  dlBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: AppColors.primaryNavy,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  dlBtnText: { color: '#fff', fontSize: 12, fontWeight: '600' },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -60,9 +150,9 @@ const styles = StyleSheet.create({
     backgroundColor: AppColors.primaryNavy,
     paddingVertical: 6,
   },
-  bannerText: { color: AppColors.goldGradientEnd, fontSize: 11, fontWeight: '700' },
+  bannerText: { color: AppColors.goldGradientEnd, fontSize: 11, fontWeight: '500' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 10 },
-  title: { fontSize: 18, fontWeight: '800', color: AppColors.primaryNavy, textAlign: 'center' },
+  title: { fontSize: 18, fontWeight: '600', color: AppColors.primaryNavy, textAlign: 'center' },
   desc: { fontSize: 13, color: AppColors.textSecondary, textAlign: 'center' },
   note: { fontSize: 12, color: AppColors.textMuted, textAlign: 'center', marginTop: 8 },
 });

@@ -58,11 +58,11 @@ const StatBox: React.FC<{ label: string; value: string | number; color: string }
 const styles = StyleSheet.create({
   scroll: { padding: 16, gap: 16 },
   hero: { padding: 24, alignItems: 'center', gap: 8 },
-  title: { fontSize: 18, fontWeight: '800', color: AppColors.primaryNavy },
-  score: { fontSize: 34, fontWeight: '900', color: AppColors.secondaryMaroon },
-  percent: { fontSize: 14, fontWeight: '700', color: AppColors.successGreen },
+  title: { fontSize: 18, fontWeight: '600', color: AppColors.primaryNavy },
+  score: { fontSize: 34, fontWeight: '600', color: AppColors.secondaryMaroon },
+  percent: { fontSize: 14, fontWeight: '500', color: AppColors.successGreen },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   statBox: { width: '48%', padding: 16, alignItems: 'center', gap: 4 },
-  statVal: { fontSize: 22, fontWeight: '800' },
-  statLbl: { fontSize: 12, fontWeight: '700', color: AppColors.textSecondary },
+  statVal: { fontSize: 22, fontWeight: '600' },
+  statLbl: { fontSize: 12, fontWeight: '500', color: AppColors.textSecondary },
 });

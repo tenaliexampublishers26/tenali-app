@@ -146,7 +146,7 @@ export const LoginScreen: React.FC = () => {
               <Text style={styles.label}>Email Address</Text>
               <TextInput
                 style={AppStyles.input}
-                placeholder="name@example.com"
+                placeholder="Enter your email"
                 placeholderTextColor={AppColors.textMuted}
                 keyboardType="email-address"
                 autoCapitalize="none"
@@ -195,7 +195,7 @@ export const LoginScreen: React.FC = () => {
           </View>
 
           <View style={[AppStyles.card, styles.demoCard]}>
-            <Text style={styles.demoTitle}>Instant Demo Access</Text>
+            <Text style={styles.demoTitle}>Quick Login Access</Text>
             <View style={styles.demoRow}>
               <TouchableOpacity
                 style={[AppStyles.outlinedButton, { flex: 1 }]}
@@ -209,7 +209,7 @@ export const LoginScreen: React.FC = () => {
               >
                 <Ionicons name="school-outline" size={16} color={AppColors.primaryNavy} />
                 <Text style={[AppStyles.outlinedButtonText, { marginLeft: 6 }]}>
-                  Student Demo
+                  Student Login
                 </Text>
               </TouchableOpacity>
 
@@ -231,12 +231,12 @@ export const LoginScreen: React.FC = () => {
                 <Text
                   style={{
                     color: AppColors.surfaceWhite,
-                    fontWeight: '700',
+                    fontWeight: '500',
                     marginLeft: 6,
                     fontSize: 13,
                   }}
                 >
-                  Admin Demo
+                  Admin Login
                 </Text>
               </TouchableOpacity>
             </View>
@@ -284,7 +284,7 @@ const styles = StyleSheet.create({
     backgroundColor: AppColors.primaryNavy,
   },
   tabText: {
-    fontWeight: '700',
+    fontWeight: '500',
     fontSize: 14,
     color: AppColors.textSecondary,
   },
@@ -296,7 +296,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '500',
     color: AppColors.primaryNavy,
   },
   passwordWrap: {
@@ -332,7 +332,7 @@ const styles = StyleSheet.create({
   },
   demoTitle: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '500',
     color: AppColors.textSecondary,
     textAlign: 'center',
   },

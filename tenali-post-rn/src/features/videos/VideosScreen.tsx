@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Image,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -23,7 +23,7 @@ export const VideosScreen: React.FC = () => {
   const navigation = useNavigation<any>();
 
   const [exams, setExams] = useState<Exam[]>([]);
-  const [selectedExamId, setSelectedExamId] = useState('mts');
+  const [selectedExamId, setSelectedExamId] = useState('all');
   const [folders, setFolders] = useState<VideoFolder[]>([]);
   const [videos, setVideos] = useState<VideoLesson[]>([]);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
@@ -67,44 +67,84 @@ export const VideosScreen: React.FC = () => {
     });
   }, [loadData]);
 
-  const folderCards = useMemo(() => {
-    const knownFolderIds = new Set(folders.map((f) => f.id));
-    const cards = folders.map((folder) => ({
-      folder,
-      count: videos.filter((v) => v.folderId === folder.id).length,
-    }));
+  const folderMap = useMemo(() => {
+    const map = new Map<string, VideoFolder>();
+    for (const f of folders) map.set(f.id, f);
+    return map;
+  }, [folders]);
 
-    const uncategorizedCount = videos.filter(
-      (v) => !v.folderId || !knownFolderIds.has(v.folderId)
-    ).length;
+  const activeFolder = useMemo(() => {
+    if (!selectedFolderId) return null;
+    if (selectedFolderId === UNCATEGORIZED_FOLDER_ID) {
+      return {
+        id: UNCATEGORIZED_FOLDER_ID,
+        examId: selectedExamId,
+        parentFolderId: null,
+        name: 'General Video Lessons',
+        description: 'Videos not yet assigned to a specific topic folder',
+        displayOrder: 9999,
+      } as VideoFolder;
+    }
+    return folderMap.get(selectedFolderId) ?? null;
+  }, [selectedFolderId, folderMap, selectedExamId]);
 
-    if (uncategorizedCount > 0) {
-      cards.push({
-        folder: {
-          id: UNCATEGORIZED_FOLDER_ID,
-          examId: selectedExamId,
-          name: 'General Video Lessons',
-          description: 'Videos not yet assigned to a specific topic folder',
-          displayOrder: 9999,
-        },
-        count: uncategorizedCount,
-      });
+  const breadcrumbTrail = useMemo(() => {
+    const trail: VideoFolder[] = [];
+    const seen = new Set<string>();
+    let cursor = activeFolder;
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      trail.unshift(cursor);
+      cursor = cursor.parentFolderId ? folderMap.get(cursor.parentFolderId) ?? null : null;
+    }
+    return trail;
+  }, [activeFolder, folderMap]);
+
+  const childFolderCards = useMemo(() => {
+    if (selectedFolderId === UNCATEGORIZED_FOLDER_ID) return [];
+    const targetParent = selectedFolderId ?? null;
+    const cards = folders
+      .filter((f) => {
+        const parent = f.parentFolderId || null;
+        if (targetParent === null) {
+          return parent === null || !folderMap.has(parent);
+        }
+        return parent === targetParent;
+      })
+      .map((folder) => ({
+        folder,
+        subCount: folders.filter((sub) => sub.parentFolderId === folder.id).length,
+        videoCount: videos.filter((v) => v.folderId === folder.id).length,
+      }));
+
+    if (selectedFolderId === null) {
+      const uncategorizedCount = videos.filter(
+        (v) => !v.folderId || !folderMap.has(v.folderId)
+      ).length;
+      if (uncategorizedCount > 0) {
+        cards.push({
+          folder: {
+            id: UNCATEGORIZED_FOLDER_ID,
+            examId: selectedExamId,
+            parentFolderId: null,
+            name: 'General Video Lessons',
+            description: 'Videos not yet assigned to a specific topic folder',
+            displayOrder: 9999,
+          },
+          subCount: 0,
+          videoCount: uncategorizedCount,
+        });
+      }
     }
 
     return cards;
-  }, [folders, videos, selectedExamId]);
-
-  const activeFolder = useMemo(
-    () => folderCards.find((c) => c.folder.id === selectedFolderId)?.folder ?? null,
-    [folderCards, selectedFolderId]
-  );
+  }, [folders, videos, selectedFolderId, folderMap, selectedExamId]);
 
   const activeFolderVideos = useMemo(() => {
     if (!selectedFolderId) return [];
-    const knownFolderIds = new Set(folders.map((f) => f.id));
     const list =
       selectedFolderId === UNCATEGORIZED_FOLDER_ID
-        ? videos.filter((v) => !v.folderId || !knownFolderIds.has(v.folderId))
+        ? videos.filter((v) => !v.folderId || !folderMap.has(v.folderId))
         : videos.filter((v) => v.folderId === selectedFolderId);
 
     const q = searchQuery.trim().toLowerCase();
@@ -114,7 +154,7 @@ export const VideosScreen: React.FC = () => {
         v.title.toLowerCase().includes(q) ||
         v.description.toLowerCase().includes(q)
     );
-  }, [selectedFolderId, folders, videos, searchQuery]);
+  }, [selectedFolderId, folderMap, videos, searchQuery]);
 
   const openVideo = (video: VideoLesson) => {
     navigation.navigate('VideoPlayer', {
@@ -126,39 +166,72 @@ export const VideosScreen: React.FC = () => {
 
   return (
     <View style={AppStyles.screenContainer}>
-      <View style={styles.filterRow}>
-        {exams.slice(0, 6).map((ex) => {
-          const active = selectedExamId === ex.id;
-          return (
-            <TouchableOpacity
-              key={ex.id}
-              style={[styles.chip, active && styles.chipActive]}
-              onPress={() => setSelectedExamId(ex.id)}
-            >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                {ex.code}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      {exams.length > 0 && (
+        <View style={styles.filterRow}>
+          <TouchableOpacity
+            style={[styles.chip, selectedExamId === 'all' && styles.chipActive]}
+            onPress={() => setSelectedExamId('all')}
+          >
+            <Text style={[styles.chipText, selectedExamId === 'all' && styles.chipTextActive]}>
+              ALL
+            </Text>
+          </TouchableOpacity>
+          {exams.slice(0, 6).map((ex) => {
+            const active = selectedExamId === ex.id;
+            return (
+              <TouchableOpacity
+                key={ex.id}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setSelectedExamId(ex.id)}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {ex.code}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
 
       {selectedFolderId && activeFolder && (
         <View style={styles.breadcrumbBar}>
           <TouchableOpacity
             style={styles.backBtn}
             onPress={() => {
-              setSelectedFolderId(null);
+              setSelectedFolderId(activeFolder.parentFolderId ?? null);
               setSearchQuery('');
             }}
           >
             <Ionicons name="arrow-back" size={18} color={AppColors.primaryNavy} />
-            <Text style={styles.backText}>Topics</Text>
+            <Text style={styles.backText}>Back</Text>
           </TouchableOpacity>
-          <Ionicons name="chevron-forward" size={16} color={AppColors.textMuted} />
-          <Text style={styles.breadcrumbTitle} numberOfLines={1}>
-            {activeFolder.name}
-          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ alignItems: 'center', gap: 6 }}>
+            <TouchableOpacity onPress={() => { setSelectedFolderId(null); setSearchQuery(''); }}>
+              <Text style={styles.breadcrumbLink}>Folders</Text>
+            </TouchableOpacity>
+            {breadcrumbTrail.map((crumb, idx) => {
+              const isLast = idx === breadcrumbTrail.length - 1;
+              return (
+                <React.Fragment key={crumb.id}>
+                  <Ionicons name="chevron-forward" size={14} color={AppColors.textMuted} />
+                  <TouchableOpacity
+                    disabled={isLast}
+                    onPress={() => {
+                      setSelectedFolderId(crumb.id);
+                      setSearchQuery('');
+                    }}
+                  >
+                    <Text
+                      style={isLast ? styles.breadcrumbTitle : styles.breadcrumbLink}
+                      numberOfLines={1}
+                    >
+                      {crumb.name}
+                    </Text>
+                  </TouchableOpacity>
+                </React.Fragment>
+              );
+            })}
+          </ScrollView>
         </View>
       )}
 
@@ -167,7 +240,7 @@ export const VideosScreen: React.FC = () => {
           <Ionicons name="search" size={16} color={AppColors.textMuted} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search videos in this topic..."
+            placeholder="Search videos in this folder..."
             placeholderTextColor={AppColors.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -184,24 +257,16 @@ export const VideosScreen: React.FC = () => {
         <View style={styles.center}>
           <ActivityIndicator size="large" color={AppColors.primaryNavy} />
         </View>
-      ) : !selectedFolderId ? (
-        <FlatList
-          data={folderCards}
-          keyExtractor={(item) => item.folder.id}
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={
-            <View style={styles.center}>
-              <Ionicons name="folder-open-outline" size={54} color={AppColors.textMuted} />
-              <Text style={styles.emptyTitle}>No Video Topic Folders Yet</Text>
-              <Text style={styles.emptySub}>
-                Create a Topic Folder and add YouTube videos or import a playlist from Admin → Exams & Videos.
-              </Text>
-            </View>
-          }
-          renderItem={({ item }) => (
+      ) : (
+        <ScrollView contentContainerStyle={styles.list}>
+          {childFolderCards.map((item) => (
             <TouchableOpacity
+              key={item.folder.id}
               style={[AppStyles.card, styles.folderCard]}
-              onPress={() => setSelectedFolderId(item.folder.id)}
+              onPress={() => {
+                setSelectedFolderId(item.folder.id);
+                setSearchQuery('');
+              }}
             >
               <View style={styles.folderIconBox}>
                 <Ionicons name="folder" size={26} color={AppColors.goldGradientEnd} />
@@ -214,33 +279,21 @@ export const VideosScreen: React.FC = () => {
                   </Text>
                 )}
                 <Text style={styles.meta}>
-                  {item.count} {item.count === 1 ? 'Video Lesson' : 'Video Lessons'}
+                  {item.subCount > 0 ? `${item.subCount} Subfolder${item.subCount === 1 ? '' : 's'} • ` : ''}
+                  {item.videoCount} {item.videoCount === 1 ? 'Video / Playlist' : 'Videos / Playlists'}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={20} color={AppColors.primaryNavy} />
             </TouchableOpacity>
-          )}
-        />
-      ) : (
-        <FlatList
-          data={activeFolderVideos}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={
-            <View style={styles.center}>
-              <Ionicons name="videocam-outline" size={52} color={AppColors.textMuted} />
-              <Text style={styles.emptyTitle}>No Videos in This Topic</Text>
-              <Text style={styles.emptySub}>
-                Add a YouTube link or import a YouTube playlist into "{activeFolder?.name}" from the Admin panel.
-              </Text>
-            </View>
-          }
-          renderItem={({ item, index }) => {
+          ))}
+
+          {activeFolderVideos.map((item, index) => {
             const videoId = extractYouTubeVideoId(item.videoUrl);
             const thumb = item.thumbnailUrl || (videoId ? getYouTubeThumbnailUrl(videoId) : null);
 
             return (
               <TouchableOpacity
+                key={item.id}
                 style={[AppStyles.card, styles.videoCard]}
                 onPress={() => openVideo(item)}
               >
@@ -273,8 +326,26 @@ export const VideosScreen: React.FC = () => {
                 </View>
               </TouchableOpacity>
             );
-          }}
-        />
+          })}
+
+          {childFolderCards.length === 0 && activeFolderVideos.length === 0 && (
+            <View style={styles.center}>
+              <Ionicons
+                name={selectedFolderId ? 'videocam-outline' : 'folder-open-outline'}
+                size={52}
+                color={AppColors.textMuted}
+              />
+              <Text style={styles.emptyTitle}>
+                {selectedFolderId ? 'This Folder is Empty' : 'No Video Folders Yet'}
+              </Text>
+              <Text style={styles.emptySub}>
+                {selectedFolderId
+                  ? `Create a subfolder or add YouTube videos / playlists inside "${activeFolder?.name}" from Admin → Videos.`
+                  : 'Create a folder and add YouTube videos or playlists from Admin → Videos.'}
+              </Text>
+            </View>
+          )}
+        </ScrollView>
       )}
     </View>
   );
@@ -282,7 +353,7 @@ export const VideosScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 36, gap: 10 },
-  emptyTitle: { fontSize: 17, fontWeight: '800', color: AppColors.primaryNavy, textAlign: 'center' },
+  emptyTitle: { fontSize: 17, fontWeight: '600', color: AppColors.primaryNavy, textAlign: 'center' },
   emptySub: { fontSize: 13, color: AppColors.textSecondary, textAlign: 'center', lineHeight: 19 },
   filterRow: {
     flexDirection: 'row',
@@ -300,7 +371,7 @@ const styles = StyleSheet.create({
     backgroundColor: AppColors.surfaceCream,
   },
   chipActive: { backgroundColor: AppColors.primaryNavy },
-  chipText: { fontSize: 12, fontWeight: '800', color: AppColors.textSecondary },
+  chipText: { fontSize: 12, fontWeight: '600', color: AppColors.textSecondary },
   chipTextActive: { color: AppColors.surfaceWhite },
   breadcrumbBar: {
     flexDirection: 'row',
@@ -321,8 +392,9 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: AppColors.surfaceCream,
   },
-  backText: { fontSize: 12, fontWeight: '800', color: AppColors.primaryNavy },
-  breadcrumbTitle: { flex: 1, fontSize: 14, fontWeight: '800', color: AppColors.secondaryMaroon },
+  backText: { fontSize: 12, fontWeight: '600', color: AppColors.primaryNavy },
+  breadcrumbTitle: { fontSize: 14, fontWeight: '600', color: AppColors.primaryNavy },
+  breadcrumbLink: { fontSize: 13, fontWeight: '500', color: AppColors.secondaryMaroon },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -372,8 +444,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  lessonTag: { fontSize: 10, fontWeight: '800', color: AppColors.secondaryMaroon },
-  title: { fontSize: 15, fontWeight: '800', color: AppColors.primaryNavy },
+  lessonTag: { fontSize: 10, fontWeight: '600', color: AppColors.secondaryMaroon },
+  title: { fontSize: 15, fontWeight: '600', color: AppColors.primaryNavy },
   desc: { fontSize: 12, color: AppColors.textSecondary, marginTop: 2 },
-  meta: { fontSize: 11, fontWeight: '700', color: AppColors.infoBlue, marginTop: 4 },
+  meta: { fontSize: 11, fontWeight: '500', color: AppColors.infoBlue, marginTop: 4 },
 });

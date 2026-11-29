@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,7 +18,28 @@ import { TenaliTopAppBar } from '../../shared/TenaliTopAppBar';
 import { AdminSectionHeader, StatusBadge } from '../../core/widgets/AdminUi';
 import { useLmsAdmin } from '../../providers/LmsAdminContext';
 import { McqImportParser } from '../../core/utils/mcqImportParser';
-import { LmsMcqQuestion, McqChapter, McqTopic } from '../../models/lms';
+import { LmsMcqQuestion, McqChapter, McqQuestionSet, McqTopic } from '../../models/lms';
+
+function confirmDelete(title: string, message: string, onConfirm: () => void) {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+    if (window.confirm(`${title}\n\n${message}`)) onConfirm();
+    return;
+  }
+  Alert.alert(title, message, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete', style: 'destructive', onPress: onConfirm },
+  ]);
+}
+
+async function readPickedTextFile(uri: string): Promise<string> {
+  if (Platform.OS === 'web') {
+    const res = await fetch(uri);
+    return await res.text();
+  }
+  return await FileSystem.readAsStringAsync(uri, {
+    encoding: FileSystem.EncodingType.UTF8,
+  });
+}
 
 export const AdminMcqScreen: React.FC = () => {
   const {
@@ -25,30 +47,56 @@ export const AdminMcqScreen: React.FC = () => {
     mediums,
     loadTopics,
     createTopic,
+    updateTopic,
     deleteTopicTree,
     getChapters,
     createChapter,
+    updateChapter,
+    deleteChapter,
+    createMedium,
     getQuestionSetsForChapter,
     attachChapterLanguage,
     getQuestionsForSet,
     addMcqQuestion,
+    updateMcqQuestion,
     deleteMcqQuestion,
     importMcqQuestions,
   } = useLmsAdmin();
 
-  const [selectedTopic, setSelectedTopic] = useState<McqTopic | null>(null);
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [chapters, setChapters] = useState<McqChapter[]>([]);
   const [selectedChapter, setSelectedChapter] = useState<McqChapter | null>(null);
+  const [chapterSets, setChapterSets] = useState<McqQuestionSet[]>([]);
   const [selectedMediumId, setSelectedMediumId] = useState<string>('med-en');
   const [questions, setQuestions] = useState<LmsMcqQuestion[]>([]);
   const [currentSetId, setCurrentSetId] = useState<string | null>(null);
 
-  const [newTopicModal, setNewTopicModal] = useState(false);
-  const [topicName, setTopicName] = useState('');
-  const [newChapterModal, setNewChapterModal] = useState(false);
-  const [chapterTitle, setChapterTitle] = useState('');
-  const [addQModal, setAddQModal] = useState(false);
+  // Create / Rename Folder Modal
+  const [folderModal, setFolderModal] = useState(false);
+  const [editingFolder, setEditingFolder] = useState<McqTopic | null>(null);
+  const [folderName, setFolderName] = useState('');
 
+  // Create / Rename Chapter Modal
+  const [chapterModal, setChapterModal] = useState(false);
+  const [editingChapter, setEditingChapter] = useState<McqChapter | null>(null);
+  const [chapterTitle, setChapterTitle] = useState('');
+
+  // Add Language Modal
+  const [langModal, setLangModal] = useState(false);
+  const [langCodeInput, setLangCodeInput] = useState('');
+  const [langNameInput, setLangNameInput] = useState('');
+
+  // Paste JSON Modal
+  const [jsonModal, setJsonModal] = useState(false);
+  const [jsonText, setJsonText] = useState('');
+
+  // Publish Prompt Modal after MCQ upload
+  const [publishPromptModal, setPublishPromptModal] = useState(false);
+  const [lastImportedCount, setLastImportedCount] = useState(0);
+
+  // Add / Edit Single Question Modal
+  const [addQModal, setAddQModal] = useState(false);
+  const [editingQuestion, setEditingQuestion] = useState<LmsMcqQuestion | null>(null);
   const [qText, setQText] = useState('');
   const [optA, setOptA] = useState('');
   const [optB, setOptB] = useState('');
@@ -61,19 +109,52 @@ export const AdminMcqScreen: React.FC = () => {
     loadTopics();
   }, []);
 
-  const selectTopic = async (t: McqTopic) => {
-    setSelectedTopic(t);
+  const folderMap = useMemo(() => {
+    const map = new Map<string, McqTopic>();
+    for (const t of topics) map.set(t.id, t);
+    return map;
+  }, [topics]);
+
+  const currentFolder = currentFolderId ? folderMap.get(currentFolderId) ?? null : null;
+
+  const breadcrumbTrail = useMemo(() => {
+    const trail: McqTopic[] = [];
+    const seen = new Set<string>();
+    let cursor = currentFolder;
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      trail.unshift(cursor);
+      cursor = cursor.parentId ? folderMap.get(cursor.parentId) ?? null : null;
+    }
+    return trail;
+  }, [currentFolder, folderMap]);
+
+  const childFolders = useMemo(
+    () => topics.filter((t) => (t.parentId ?? null) === (currentFolderId ?? null)),
+    [topics, currentFolderId]
+  );
+
+  const openFolder = async (folderId: string | null) => {
+    setCurrentFolderId(folderId);
     setSelectedChapter(null);
+    setCurrentSetId(null);
     setQuestions([]);
-    const chs = await getChapters(t.id);
-    setChapters(chs);
+    if (folderId) {
+      setChapters(await getChapters(folderId));
+    } else {
+      setChapters([]);
+    }
   };
 
-  const selectChapter = async (ch: McqChapter, medId = selectedMediumId) => {
+  const selectChapter = async (ch: McqChapter, medId?: string) => {
     setSelectedChapter(ch);
     const sets = await getQuestionSetsForChapter(ch.id);
-    const match = sets.find((s) => s.mediumId === medId) ?? sets[0];
+    setChapterSets(sets);
+    const targetMedId = medId ?? sets[0]?.mediumId ?? selectedMediumId;
+    if (targetMedId) setSelectedMediumId(targetMedId);
+    const match = sets.find((s) => s.mediumId === targetMedId) ?? sets[0];
     if (match) {
+      setSelectedMediumId(match.mediumId);
       setCurrentSetId(match.id);
       setQuestions(await getQuestionsForSet(match.id));
     } else {
@@ -82,16 +163,92 @@ export const AdminMcqScreen: React.FC = () => {
     }
   };
 
+  const handleSaveFolder = async () => {
+    if (!folderName.trim()) return;
+    if (editingFolder) {
+      await updateTopic({ ...editingFolder, name: folderName.trim() });
+    } else {
+      await createTopic({ name: folderName.trim(), parentId: currentFolderId });
+    }
+    setFolderName('');
+    setEditingFolder(null);
+    setFolderModal(false);
+  };
+
+  const handleSaveChapter = async () => {
+    if (!chapterTitle.trim() || !currentFolderId) return;
+    if (editingChapter) {
+      await updateChapter({ ...editingChapter, title: chapterTitle.trim() });
+      if (selectedChapter?.id === editingChapter.id) {
+        setSelectedChapter({ ...editingChapter, title: chapterTitle.trim() });
+      }
+    } else {
+      await createChapter({
+        topicId: currentFolderId,
+        title: chapterTitle.trim(),
+        isPublished: false,
+      });
+    }
+    setChapters(await getChapters(currentFolderId));
+    setChapterTitle('');
+    setEditingChapter(null);
+    setChapterModal(false);
+  };
+
+  const handleAddLanguage = async () => {
+    const code = langCodeInput.trim().toLowerCase();
+    const name = langNameInput.trim();
+    if (!code || !name) return;
+    await createMedium(code, name);
+    setLangCodeInput('');
+    setLangNameInput('');
+    setLangModal(false);
+  };
+
+  const runJsonImport = async (rawJson: string, fileName = 'pasted-mcqs.json') => {
+    if (!currentFolderId || !selectedChapter) {
+      Alert.alert('Select Chapter', 'Open a folder and select a chapter first.');
+      return;
+    }
+    const med = mediums.find((m) => m.id === selectedMediumId);
+    const langCode = med?.code || 'en';
+    const parsed = McqImportParser.parseAndValidateJson(rawJson, langCode);
+    if (parsed.validQuestions.length === 0) {
+      Alert.alert(
+        'JSON Import Failed',
+        parsed.errors[0]?.message || 'No valid MCQ questions found in JSON.'
+      );
+      return;
+    }
+    const targetSet = await importMcqQuestions({
+      topicId: currentFolderId,
+      chapterId: selectedChapter.id,
+      mediumId: selectedMediumId,
+      mediumCode: langCode,
+      parsed,
+      fileName,
+      fileType: 'json',
+      publishImmediately: false,
+      replaceExisting: false,
+    });
+    setCurrentSetId(targetSet.id);
+    setChapterSets(await getQuestionSetsForChapter(selectedChapter.id));
+    setQuestions(await getQuestionsForSet(targetSet.id));
+    setChapters(await getChapters(currentFolderId));
+    setLastImportedCount(parsed.validQuestions.length);
+    setPublishPromptModal(true);
+  };
+
   const handleBulkImport = async () => {
-    if (!selectedTopic || !selectedChapter) {
-      Alert.alert('Select Chapter', 'Please select a topic and chapter first.');
+    if (!currentFolderId || !selectedChapter) {
+      Alert.alert('Select Chapter', 'Please open a folder and select a chapter first.');
       return;
     }
     try {
       const res = await DocumentPicker.getDocumentAsync({
         type: [
-          'text/csv',
           'application/json',
+          'text/csv',
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           '*/*',
         ],
@@ -99,7 +256,7 @@ export const AdminMcqScreen: React.FC = () => {
       });
       if (res.canceled || !res.assets?.length) return;
       const file = res.assets[0];
-      const name = file.name || 'import.csv';
+      const name = file.name || 'import.json';
       const lower = name.toLowerCase();
       const med = mediums.find((m) => m.id === selectedMediumId);
       const langCode = med?.code || 'en';
@@ -111,10 +268,8 @@ export const AdminMcqScreen: React.FC = () => {
         });
         parsed = McqImportParser.parseAndValidateExcel(b64, langCode);
       } else {
-        const text = await FileSystem.readAsStringAsync(file.uri, {
-          encoding: FileSystem.EncodingType.UTF8,
-        });
-        parsed = lower.endsWith('.json')
+        const text = await readPickedTextFile(file.uri);
+        parsed = lower.endsWith('.json') || text.trim().startsWith('[') || text.trim().startsWith('{')
           ? McqImportParser.parseAndValidateJson(text, langCode)
           : McqImportParser.parseAndValidateCsv(text, langCode);
       }
@@ -128,30 +283,64 @@ export const AdminMcqScreen: React.FC = () => {
       }
 
       const targetSet = await importMcqQuestions({
-        topicId: selectedTopic.id,
+        topicId: currentFolderId,
         chapterId: selectedChapter.id,
         mediumId: selectedMediumId,
         mediumCode: langCode,
         parsed,
         fileName: name,
         fileType: lower.endsWith('.json') ? 'json' : lower.endsWith('.xlsx') ? 'xlsx' : 'csv',
-        publishImmediately: true,
+        publishImmediately: false,
         replaceExisting: false,
       });
       setCurrentSetId(targetSet.id);
+      setChapterSets(await getQuestionSetsForChapter(selectedChapter.id));
       setQuestions(await getQuestionsForSet(targetSet.id));
-      Alert.alert(
-        'Import Complete',
-        `Imported ${parsed.validQuestions.length} questions (${parsed.errors.length} skipped).`
-      );
+      setChapters(await getChapters(currentFolderId));
+      setLastImportedCount(parsed.validQuestions.length);
+      setPublishPromptModal(true);
     } catch (e: any) {
       Alert.alert('Import Error', e?.message ?? String(e));
     }
   };
 
+  const openEditQuestion = (q: LmsMcqQuestion) => {
+    setEditingQuestion(q);
+    setQText(q.questionText);
+    setOptA(q.optionA);
+    setOptB(q.optionB);
+    setOptC(q.optionC);
+    setOptD(q.optionD);
+    setCorrect((q.correctOption?.toUpperCase() as 'A' | 'B' | 'C' | 'D') || 'A');
+    setExplanation(q.explanation || '');
+    setAddQModal(true);
+  };
+
   const handleAddQuestion = async () => {
     if (!selectedChapter || !qText.trim() || !optA.trim() || !optB.trim()) {
       Alert.alert('Validation', 'Please fill question text and options.');
+      return;
+    }
+    if (editingQuestion) {
+      await updateMcqQuestion({
+        ...editingQuestion,
+        questionText: qText.trim(),
+        optionA: optA.trim(),
+        optionB: optB.trim(),
+        optionC: optC.trim() || 'None of the above',
+        optionD: optD.trim() || 'All of the above',
+        correctOption: correct,
+        explanation: explanation.trim(),
+      });
+      setQuestions(await getQuestionsForSet(editingQuestion.questionSetId));
+      setEditingQuestion(null);
+      setQText('');
+      setOptA('');
+      setOptB('');
+      setOptC('');
+      setOptD('');
+      setExplanation('');
+      setAddQModal(false);
       return;
     }
     let setId = currentSetId;
@@ -190,45 +379,120 @@ export const AdminMcqScreen: React.FC = () => {
 
   return (
     <View style={AppStyles.screenContainer}>
-      <TenaliTopAppBar title="MCQ Bank & Importer" showBack />
+      <TenaliTopAppBar title="MCQs Management" showBack />
+
+      {currentFolderId && (
+        <View style={styles.breadcrumbBar}>
+          <TouchableOpacity
+            style={styles.backPill}
+            onPress={() => openFolder(currentFolder?.parentId ?? null)}
+          >
+            <Ionicons name="arrow-back" size={16} color={AppColors.primaryNavy} />
+            <Text style={styles.backPillText}>Back</Text>
+          </TouchableOpacity>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ alignItems: 'center', gap: 6 }}>
+            <TouchableOpacity onPress={() => openFolder(null)}>
+              <Text style={styles.backPillText}>Root</Text>
+            </TouchableOpacity>
+            {breadcrumbTrail.map((crumb, idx) => (
+              <React.Fragment key={crumb.id}>
+                <Ionicons name="chevron-forward" size={14} color={AppColors.textMuted} />
+                <TouchableOpacity
+                  disabled={idx === breadcrumbTrail.length - 1}
+                  onPress={() => openFolder(crumb.id)}
+                >
+                  <Text
+                    style={
+                      idx === breadcrumbTrail.length - 1
+                        ? styles.breadcrumbActive
+                        : styles.backPillText
+                    }
+                  >
+                    {crumb.name}
+                  </Text>
+                </TouchableOpacity>
+              </React.Fragment>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
       <ScrollView contentContainerStyle={styles.scroll}>
         <AdminSectionHeader
-          title="1. Subjects / Topics"
-          actionLabel="+ Topic"
-          onAction={() => setNewTopicModal(true)}
+          title={currentFolder ? `Subfolders in "${currentFolder.name}"` : '1. MCQ Folders'}
+          actionLabel={currentFolder ? '+ Subfolder' : '+ Folder'}
+          onAction={() => {
+            setEditingFolder(null);
+            setFolderName('');
+            setFolderModal(true);
+          }}
         />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hList}>
-          {topics.map((t) => {
-            const active = selectedTopic?.id === t.id;
+
+        <View style={{ gap: 8, marginBottom: 14 }}>
+          {childFolders.map((folder) => {
+            const subCount = topics.filter((t) => t.parentId === folder.id).length;
             return (
               <TouchableOpacity
-                key={t.id}
-                style={[styles.pill, active && styles.pillActive]}
-                onPress={() => selectTopic(t)}
-                onLongPress={() =>
-                  Alert.alert('Delete Topic?', t.name, [
-                    { text: 'Cancel' },
-                    { text: 'Delete', style: 'destructive', onPress: () => deleteTopicTree(t.id) },
-                  ])
-                }
+                key={folder.id}
+                style={[AppStyles.card, styles.folderRow]}
+                onPress={() => openFolder(folder.id)}
               >
-                <Text style={[styles.pillText, active && styles.pillTextActive]}>{t.name}</Text>
-                <Text style={[styles.pillSub, active && { color: '#CBD5E1' }]}>
-                  {t.questionCount} Qs
-                </Text>
+                <View style={styles.folderIcon}>
+                  <Ionicons name="folder" size={22} color={AppColors.goldGradientEnd} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.chapterTitle}>{folder.name}</Text>
+                  <Text style={styles.chapterMeta}>
+                    {subCount > 0 ? `${subCount} Subfolders • ` : ''}
+                    {folder.chapterCount} Chapters • {folder.questionCount} Qs
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.iconBtn}
+                  onPress={() => {
+                    setEditingFolder(folder);
+                    setFolderName(folder.name);
+                    setFolderModal(true);
+                  }}
+                >
+                  <Ionicons name="pencil-outline" size={18} color={AppColors.primaryNavy} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.iconBtn}
+                  onPress={() =>
+                    confirmDelete(
+                      'Delete Folder?',
+                      `Delete "${folder.name}" and all subfolders/chapters inside?`,
+                      async () => {
+                        await deleteTopicTree(folder.id);
+                        if (currentFolderId === folder.id) openFolder(folder.parentId ?? null);
+                      }
+                    )
+                  }
+                >
+                  <Ionicons name="trash-outline" size={18} color={AppColors.errorRed} />
+                </TouchableOpacity>
+                <Ionicons name="chevron-forward" size={18} color={AppColors.textMuted} />
               </TouchableOpacity>
             );
           })}
-        </ScrollView>
+          {childFolders.length === 0 && !currentFolderId && (
+            <Text style={styles.emptyHint}>No MCQ folders yet. Tap "+ Folder" to create one.</Text>
+          )}
+        </View>
 
-        {selectedTopic && (
+        {currentFolderId && (
           <>
             <AdminSectionHeader
               title="2. Chapters"
               actionLabel="+ Chapter"
-              onAction={() => setNewChapterModal(true)}
+              onAction={() => {
+                setEditingChapter(null);
+                setChapterTitle('');
+                setChapterModal(true);
+              }}
             />
-            <View style={{ gap: 8 }}>
+            <View style={{ gap: 8, marginBottom: 14 }}>
               {chapters.map((ch) => {
                 const active = selectedChapter?.id === ch.id;
                 return (
@@ -241,26 +505,67 @@ export const AdminMcqScreen: React.FC = () => {
                       <Text style={styles.chapterTitle}>{ch.title}</Text>
                       <Text style={styles.chapterMeta}>{ch.questionCount} Questions</Text>
                     </View>
-                    <StatusBadge
-                      label={ch.isPublished ? 'Published' : 'Draft'}
-                      variant={ch.isPublished ? 'success' : 'warning'}
-                    />
+                    <TouchableOpacity
+                      onPress={async () => {
+                        const updated = { ...ch, isPublished: !ch.isPublished };
+                        await updateChapter(updated);
+                        if (currentFolderId) setChapters(await getChapters(currentFolderId));
+                        if (selectedChapter?.id === ch.id) setSelectedChapter(updated);
+                      }}
+                    >
+                      <StatusBadge
+                        label={ch.isPublished ? 'Published' : 'Draft'}
+                        variant={ch.isPublished ? 'success' : 'warning'}
+                      />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.iconBtn}
+                      onPress={() => {
+                        setEditingChapter(ch);
+                        setChapterTitle(ch.title);
+                        setChapterModal(true);
+                      }}
+                    >
+                      <Ionicons name="pencil-outline" size={17} color={AppColors.primaryNavy} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.iconBtn}
+                      onPress={() =>
+                        confirmDelete('Delete Chapter?', ch.title, async () => {
+                          await deleteChapter(ch.id);
+                          setChapters(await getChapters(currentFolderId));
+                          if (selectedChapter?.id === ch.id) {
+                            setSelectedChapter(null);
+                            setQuestions([]);
+                          }
+                        })
+                      }
+                    >
+                      <Ionicons name="trash-outline" size={17} color={AppColors.errorRed} />
+                    </TouchableOpacity>
                   </TouchableOpacity>
                 );
               })}
+              {chapters.length === 0 && (
+                <Text style={styles.emptyHint}>
+                  No chapters in this folder yet. Tap "+ Chapter" to add one.
+                </Text>
+              )}
             </View>
           </>
         )}
 
         {selectedChapter && (
           <>
-            <AdminSectionHeader title="3. Language & Questions" />
-            <View style={styles.medRow}>
-              {mediums.map((m) => {
+            <AdminSectionHeader title="3. Available Mediums & Upload JSON" />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.medRow}>
+              {chapterSets.map((set) => {
+                const m = mediums.find((med) => med.id === set.mediumId);
+                if (!m) return null;
                 const active = selectedMediumId === m.id;
                 return (
                   <TouchableOpacity
-                    key={m.id}
+                    key={set.id}
                     style={[styles.medChip, active && styles.medChipActive]}
                     onPress={() => {
                       setSelectedMediumId(m.id);
@@ -268,12 +573,23 @@ export const AdminMcqScreen: React.FC = () => {
                     }}
                   >
                     <Text style={[styles.medText, active && { color: '#fff' }]}>
-                      {m.displayName}
+                      {m.displayName} ({set.questionCount} Qs)
                     </Text>
                   </TouchableOpacity>
                 );
               })}
-            </View>
+              <TouchableOpacity
+                style={[styles.medChip, { borderWidth: 1, borderColor: AppColors.primaryNavy }]}
+                onPress={() => setLangModal(true)}
+              >
+                <Text style={styles.medText}>+ Add Medium</Text>
+              </TouchableOpacity>
+            </ScrollView>
+            {chapterSets.length === 0 && (
+              <Text style={[styles.emptyHint, { paddingVertical: 4, marginBottom: 8 }]}>
+                No mediums added to "{selectedChapter.title}" yet. Tap "+ Add Medium" to choose or create a language.
+              </Text>
+            )}
 
             <View style={styles.actionRow}>
               <TouchableOpacity
@@ -285,73 +601,153 @@ export const AdminMcqScreen: React.FC = () => {
               </TouchableOpacity>
               <TouchableOpacity
                 style={[AppStyles.primaryButton, { flex: 1 }]}
-                onPress={handleBulkImport}
+                onPress={() => {
+                  setJsonText('');
+                  setJsonModal(true);
+                }}
               >
-                <Ionicons name="cloud-upload-outline" size={18} color="#fff" />
-                <Text style={styles.btnText}>Import CSV/JSON/XLSX</Text>
+                <Ionicons name="code-slash-outline" size={17} color="#fff" />
+                <Text style={styles.btnText}>Paste JSON</Text>
               </TouchableOpacity>
             </View>
 
-            <View style={{ gap: 10, marginTop: 8 }}>
-              {questions.map((q, idx) => (
-                <View key={q.id} style={[AppStyles.card, styles.qCard]}>
-                  <View style={styles.qHead}>
-                    <Text style={styles.qKey}>
-                      {q.questionKey || `Q${idx + 1}`} • Ans: {q.correctOption}
-                    </Text>
-                    <TouchableOpacity
-                      onPress={async () => {
-                        await deleteMcqQuestion(q.id, q.questionSetId);
-                        if (currentSetId) setQuestions(await getQuestionsForSet(currentSetId));
-                      }}
-                    >
-                      <Ionicons name="trash-outline" size={18} color={AppColors.errorRed} />
-                    </TouchableOpacity>
+            <TouchableOpacity
+              style={[AppStyles.outlinedButton, { marginTop: 8 }]}
+              onPress={handleBulkImport}
+            >
+              <Ionicons name="cloud-upload-outline" size={18} color={AppColors.primaryNavy} />
+              <Text style={[AppStyles.outlinedButtonText, { marginLeft: 6 }]}>
+                Upload JSON / CSV / XLSX File
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                selectedChapter.isPublished ? AppStyles.outlinedButton : AppStyles.navyButton,
+                { marginTop: 8 },
+              ]}
+              onPress={async () => {
+                const updated = { ...selectedChapter, isPublished: !selectedChapter.isPublished };
+                await updateChapter(updated);
+                if (currentFolderId) setChapters(await getChapters(currentFolderId));
+                setSelectedChapter(updated);
+              }}
+            >
+              <Ionicons
+                name={selectedChapter.isPublished ? 'eye-off-outline' : 'checkmark-circle-outline'}
+                size={18}
+                color={selectedChapter.isPublished ? AppColors.primaryNavy : '#fff'}
+              />
+              <Text
+                style={
+                  selectedChapter.isPublished
+                    ? [AppStyles.outlinedButtonText, { marginLeft: 6 }]
+                    : styles.btnText
+                }
+              >
+                {selectedChapter.isPublished
+                  ? 'Published (Tap to Move to Draft)'
+                  : 'Publish Chapter for Students'}
+              </Text>
+            </TouchableOpacity>
+
+            <View style={{ gap: 10, marginTop: 12 }}>
+              {questions.map((q, idx) => {
+                const ans = (q.correctOption || 'A').toUpperCase();
+                const opts = [
+                  { k: 'A', val: q.optionA },
+                  { k: 'B', val: q.optionB },
+                  { k: 'C', val: q.optionC },
+                  { k: 'D', val: q.optionD },
+                ];
+                return (
+                  <View key={q.id} style={[AppStyles.card, styles.qCard]}>
+                    <View style={styles.qHead}>
+                      <Text style={styles.qKey}>
+                        {q.questionKey || `Q${idx + 1}`} • Ans: {ans} • {q.language.toUpperCase()}
+                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        <TouchableOpacity onPress={() => openEditQuestion(q)}>
+                          <Ionicons name="pencil-outline" size={18} color={AppColors.primaryNavy} />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={async () => {
+                            await deleteMcqQuestion(q.id, q.questionSetId);
+                            if (currentSetId) setQuestions(await getQuestionsForSet(currentSetId));
+                          }}
+                        >
+                          <Ionicons name="trash-outline" size={18} color={AppColors.errorRed} />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                    <Text style={styles.qText}>{q.questionText}</Text>
+                    <View style={{ gap: 4, marginTop: 4 }}>
+                      {opts.map((o) => {
+                        const isCorrect = o.k === ans;
+                        return (
+                          <View
+                            key={o.k}
+                            style={[styles.optLine, isCorrect && styles.optLineCorrect]}
+                          >
+                            <Text
+                              style={[
+                                styles.optText,
+                                isCorrect && { color: AppColors.successGreen, fontWeight: '600' },
+                              ]}
+                            >
+                              {o.k}. {o.val} {isCorrect ? '✓' : ''}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                    {!!q.explanation && (
+                      <Text style={styles.expText}>Explanation: {q.explanation}</Text>
+                    )}
                   </View>
-                  <Text style={styles.qText}>{q.questionText}</Text>
-                </View>
-              ))}
+                );
+              })}
             </View>
           </>
         )}
       </ScrollView>
 
-      {/* New Topic Modal */}
-      <Modal visible={newTopicModal} transparent animationType="fade">
+      {/* Create / Rename Folder Modal */}
+      <Modal visible={folderModal} transparent animationType="fade">
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Create MCQ Topic</Text>
+            <Text style={styles.modalTitle}>
+              {editingFolder
+                ? 'Rename Folder'
+                : currentFolder
+                  ? `Create Subfolder in "${currentFolder.name}"`
+                  : 'Create MCQ Folder'}
+            </Text>
             <TextInput
               style={AppStyles.input}
-              placeholder="Topic name (e.g. PO Guide Part II)"
-              value={topicName}
-              onChangeText={setTopicName}
+              placeholder="Folder name (e.g. PO Guide Part II)"
+              value={folderName}
+              onChangeText={setFolderName}
             />
             <View style={styles.modalBtns}>
-              <TouchableOpacity onPress={() => setNewTopicModal(false)} style={AppStyles.outlinedButton}>
+              <TouchableOpacity onPress={() => setFolderModal(false)} style={AppStyles.outlinedButton}>
                 <Text style={AppStyles.outlinedButtonText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={AppStyles.navyButton}
-                onPress={async () => {
-                  if (!topicName.trim()) return;
-                  await createTopic({ name: topicName });
-                  setTopicName('');
-                  setNewTopicModal(false);
-                }}
-              >
-                <Text style={styles.btnText}>Create</Text>
+              <TouchableOpacity style={AppStyles.navyButton} onPress={handleSaveFolder}>
+                <Text style={styles.btnText}>{editingFolder ? 'Save' : 'Create'}</Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
 
-      {/* New Chapter Modal */}
-      <Modal visible={newChapterModal} transparent animationType="fade">
+      {/* Create / Rename Chapter Modal */}
+      <Modal visible={chapterModal} transparent animationType="fade">
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Create Chapter</Text>
+            <Text style={styles.modalTitle}>
+              {editingChapter ? 'Rename Chapter' : 'Create Chapter'}
+            </Text>
             <TextInput
               style={AppStyles.input}
               placeholder="Chapter title"
@@ -359,32 +755,147 @@ export const AdminMcqScreen: React.FC = () => {
               onChangeText={setChapterTitle}
             />
             <View style={styles.modalBtns}>
-              <TouchableOpacity onPress={() => setNewChapterModal(false)} style={AppStyles.outlinedButton}>
+              <TouchableOpacity onPress={() => setChapterModal(false)} style={AppStyles.outlinedButton}>
                 <Text style={AppStyles.outlinedButtonText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={AppStyles.navyButton}
-                onPress={async () => {
-                  if (!chapterTitle.trim() || !selectedTopic) return;
-                  await createChapter({ topicId: selectedTopic.id, title: chapterTitle });
-                  setChapters(await getChapters(selectedTopic.id));
-                  setChapterTitle('');
-                  setNewChapterModal(false);
-                }}
-              >
-                <Text style={styles.btnText}>Create</Text>
+              <TouchableOpacity style={AppStyles.navyButton} onPress={handleSaveChapter}>
+                <Text style={styles.btnText}>{editingChapter ? 'Save' : 'Create'}</Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
 
-      {/* Add Question Modal */}
+      {/* Add / Attach Medium Modal */}
+      <Modal visible={langModal} transparent animationType="fade">
+        <View style={styles.modalBg}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Add Medium to Chapter</Text>
+            <Text style={styles.chapterMeta}>Select an existing medium to attach:</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {mediums.map((m) => (
+                <TouchableOpacity
+                  key={m.id}
+                  style={[styles.medChip, { borderWidth: 1, borderColor: AppColors.borderSubtle }]}
+                  onPress={async () => {
+                    if (selectedChapter) {
+                      const createdSet = await attachChapterLanguage(selectedChapter.id, m.id);
+                      setChapterSets(await getQuestionSetsForChapter(selectedChapter.id));
+                      setSelectedMediumId(m.id);
+                      setCurrentSetId(createdSet.id);
+                      setQuestions(await getQuestionsForSet(createdSet.id));
+                    }
+                    setLangModal(false);
+                  }}
+                >
+                  <Text style={styles.medText}>
+                    {m.displayName} ({m.code.toUpperCase()})
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={[styles.chapterMeta, { marginTop: 4 }]}>Or create a new language:</Text>
+            <TextInput
+              style={AppStyles.input}
+              placeholder="Language Code (e.g. kn, ta, mr)"
+              value={langCodeInput}
+              onChangeText={setLangCodeInput}
+              autoCapitalize="none"
+            />
+            <TextInput
+              style={AppStyles.input}
+              placeholder="Display Name (e.g. Kannada, Tamil)"
+              value={langNameInput}
+              onChangeText={setLangNameInput}
+            />
+            <View style={styles.modalBtns}>
+              <TouchableOpacity onPress={() => setLangModal(false)} style={AppStyles.outlinedButton}>
+                <Text style={AppStyles.outlinedButtonText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={AppStyles.navyButton} onPress={handleAddLanguage}>
+                <Text style={styles.btnText}>Create & Attach</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Paste JSON MCQs Modal */}
+      <Modal visible={jsonModal} transparent animationType="slide">
+        <View style={styles.modalBg}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Paste JSON MCQs</Text>
+            <TouchableOpacity onPress={() => setJsonText(McqImportParser.sampleJsonTemplate)}>
+              <Text style={styles.sampleLink}>Load Sample JSON Format</Text>
+            </TouchableOpacity>
+            <TextInput
+              style={[AppStyles.input, { minHeight: 170, textAlignVertical: 'top' }]}
+              placeholder="Paste JSON array of MCQs here..."
+              multiline
+              value={jsonText}
+              onChangeText={setJsonText}
+            />
+            <View style={styles.modalBtns}>
+              <TouchableOpacity onPress={() => setJsonModal(false)} style={AppStyles.outlinedButton}>
+                <Text style={AppStyles.outlinedButtonText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={AppStyles.primaryButton}
+                onPress={async () => {
+                  if (!jsonText.trim()) return;
+                  await runJsonImport(jsonText.trim());
+                  setJsonModal(false);
+                }}
+              >
+                <Text style={styles.btnText}>Convert & Import</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Publish Chapter Prompt Modal after MCQ upload */}
+      <Modal visible={publishPromptModal} transparent animationType="fade">
+        <View style={styles.modalBg}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>MCQs Uploaded ({lastImportedCount})</Text>
+            <Text style={styles.chapterMeta}>
+              Would you like to publish "{selectedChapter?.title}" for students now, or keep it as Draft to review and edit answers first?
+            </Text>
+            <View style={styles.modalBtns}>
+              <TouchableOpacity
+                onPress={() => setPublishPromptModal(false)}
+                style={AppStyles.outlinedButton}
+              >
+                <Text style={AppStyles.outlinedButtonText}>Keep as Draft</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={AppStyles.primaryButton}
+                onPress={async () => {
+                  if (selectedChapter) {
+                    const updated = { ...selectedChapter, isPublished: true };
+                    await updateChapter(updated);
+                    if (currentFolderId) setChapters(await getChapters(currentFolderId));
+                    setSelectedChapter(updated);
+                  }
+                  setPublishPromptModal(false);
+                }}
+              >
+                <Text style={styles.btnText}>Publish Now</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add Single Question Modal */}
       <Modal visible={addQModal} transparent animationType="slide">
         <View style={styles.modalBg}>
           <ScrollView contentContainerStyle={styles.modalScroll}>
             <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Add MCQ Question</Text>
+              <Text style={styles.modalTitle}>
+                {editingQuestion ? 'Edit MCQ Question & Answer' : 'Add MCQ Question'}
+              </Text>
               <TextInput
                 style={[AppStyles.input, { minHeight: 70 }]}
                 placeholder="Question text"
@@ -416,7 +927,13 @@ export const AdminMcqScreen: React.FC = () => {
                 onChangeText={setExplanation}
               />
               <View style={styles.modalBtns}>
-                <TouchableOpacity onPress={() => setAddQModal(false)} style={AppStyles.outlinedButton}>
+                <TouchableOpacity
+                  onPress={() => {
+                    setEditingQuestion(null);
+                    setAddQModal(false);
+                  }}
+                  style={AppStyles.outlinedButton}
+                >
                   <Text style={AppStyles.outlinedButtonText}>Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={AppStyles.primaryButton} onPress={handleAddQuestion}>
@@ -433,38 +950,71 @@ export const AdminMcqScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   scroll: { padding: 16, paddingBottom: 40 },
-  hList: { gap: 10, paddingVertical: 4 },
-  pill: {
+  breadcrumbBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 12,
     backgroundColor: AppColors.surfaceWhite,
-    borderWidth: 1,
-    borderColor: AppColors.borderSubtle,
+    borderBottomWidth: 1,
+    borderBottomColor: AppColors.borderSubtle,
   },
-  pillActive: { backgroundColor: AppColors.primaryNavy, borderColor: AppColors.primaryNavy },
-  pillText: { fontSize: 13, fontWeight: '800', color: AppColors.primaryNavy },
-  pillTextActive: { color: '#fff' },
-  pillSub: { fontSize: 11, color: AppColors.textMuted, marginTop: 2 },
-  chapterRow: { padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  backPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: AppColors.surfaceCream,
+  },
+  backPillText: { fontSize: 12, fontWeight: '500', color: AppColors.primaryNavy },
+  breadcrumbActive: { fontSize: 13, fontWeight: '500', color: AppColors.secondaryMaroon },
+  folderRow: { padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  folderIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: AppColors.primaryNavy,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBtn: { padding: 6 },
+  chapterRow: { padding: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
   chapterActive: { borderColor: AppColors.secondaryMaroon, borderWidth: 1.5 },
-  chapterTitle: { fontSize: 14, fontWeight: '700', color: AppColors.primaryNavy },
+  chapterTitle: { fontSize: 14, fontWeight: '500', color: AppColors.primaryNavy },
   chapterMeta: { fontSize: 11, color: AppColors.textSecondary },
-  medRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  medRow: { flexDirection: 'row', gap: 8, marginBottom: 10, alignItems: 'center' },
   medChip: {
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 8,
     backgroundColor: AppColors.surfaceCream,
   },
   medChipActive: { backgroundColor: AppColors.primaryNavy },
-  medText: { fontSize: 12, fontWeight: '700', color: AppColors.primaryNavy },
+  medText: { fontSize: 12, fontWeight: '600', color: AppColors.primaryNavy },
   actionRow: { flexDirection: 'row', gap: 10 },
-  btnText: { color: '#fff', fontSize: 13, fontWeight: '700', marginLeft: 6 },
+  btnText: { color: '#fff', fontSize: 13, fontWeight: '600', marginLeft: 6 },
   qCard: { padding: 12, gap: 6 },
   qHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  qKey: { fontSize: 12, fontWeight: '800', color: AppColors.secondaryMaroon },
-  qText: { fontSize: 13, color: AppColors.textPrimary, fontWeight: '600' },
+  qKey: { fontSize: 12, fontWeight: '500', color: AppColors.secondaryMaroon },
+  qText: { fontSize: 13, color: AppColors.textPrimary, fontWeight: '500' },
+  optLine: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: AppColors.bgWarm,
+  },
+  optLineCorrect: {
+    backgroundColor: AppColors.successGreenBg,
+    borderWidth: 1,
+    borderColor: AppColors.successGreen,
+  },
+  optText: { fontSize: 12, color: AppColors.textSecondary },
+  expText: { fontSize: 11, color: AppColors.textSecondary, marginTop: 4, fontStyle: 'italic' },
+  emptyHint: { fontSize: 13, color: AppColors.textMuted, textAlign: 'center', paddingVertical: 12 },
+  sampleLink: { fontSize: 12, fontWeight: '600', color: AppColors.infoBlue },
   modalBg: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
@@ -478,6 +1028,6 @@ const styles = StyleSheet.create({
     padding: 18,
     gap: 12,
   },
-  modalTitle: { fontSize: 17, fontWeight: '800', color: AppColors.primaryNavy },
+  modalTitle: { fontSize: 17, fontWeight: '500', color: AppColors.primaryNavy },
   modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 6 },
 });

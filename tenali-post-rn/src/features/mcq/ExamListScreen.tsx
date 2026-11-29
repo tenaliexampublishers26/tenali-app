@@ -78,6 +78,14 @@ export const ExamListScreen: React.FC = () => {
             <Ionicons name="chevron-forward" size={20} color={AppColors.primaryNavy} />
           </TouchableOpacity>
         )}
+        ListEmptyComponent={
+          <View style={[AppStyles.card, { padding: 24, alignItems: 'center' }]}>
+            <Ionicons name="school-outline" size={36} color={AppColors.textMuted} />
+            <Text style={[styles.subtitle, { marginTop: 8, textAlign: 'center' }]}>
+              No exams or topics published yet. Content added by Admin will appear here.
+            </Text>
+          </View>
+        }
       />
     </View>
   );
@@ -87,7 +95,7 @@ const styles = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center' },
   list: { padding: 16, gap: 12 },
   header: { marginBottom: 4 },
-  title: { fontSize: 19, fontWeight: '800', color: AppColors.primaryNavy },
+  title: { fontSize: 19, fontWeight: '600', color: AppColors.primaryNavy },
   subtitle: { fontSize: 13, color: AppColors.textSecondary, marginTop: 2 },
   card: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
   badge: {
@@ -98,8 +106,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { color: AppColors.goldGradientEnd, fontSize: 13, fontWeight: '800' },
-  examTitle: { fontSize: 15, fontWeight: '800', color: AppColors.primaryNavy },
+  badgeText: { color: AppColors.goldGradientEnd, fontSize: 13, fontWeight: '600' },
+  examTitle: { fontSize: 15, fontWeight: '600', color: AppColors.primaryNavy },
   examSub: { fontSize: 12, color: AppColors.textSecondary, marginTop: 2 },
-  meta: { fontSize: 11, fontWeight: '700', color: AppColors.secondaryMaroon, marginTop: 4 },
+  meta: { fontSize: 11, fontWeight: '500', color: AppColors.secondaryMaroon, marginTop: 4 },
 });

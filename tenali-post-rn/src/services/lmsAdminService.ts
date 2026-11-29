@@ -5,6 +5,8 @@ import { ImportParseResult } from '../core/utils/mcqImportParser';
 import { SizeFormatter } from '../core/utils/sizeFormatter';
 import {
   defaultLmsSettings,
+  LiveTestFolder,
+  liveTestFolderFromJson,
   LmsAuditLog,
   LmsLiveTest,
   lmsLiveTestFromJson,
@@ -50,6 +52,7 @@ class LmsAdminServiceClass {
   private _mcqAttempts: McqAttemptRecord[] = [];
   private _bookmarksByUser: Record<string, Set<string>> = {};
 
+  private _liveTestFolders: LiveTestFolder[] = [];
   private _liveTests: LmsLiveTest[] = [];
   private _liveTestQuestions: LmsLiveTestQuestion[] = [];
   private _liveTestSubmissions: LmsLiveTestSubmission[] = [];
@@ -91,6 +94,7 @@ class LmsAdminServiceClass {
       if (Array.isArray(parsed.mediums) && parsed.mediums.length > 0) this._mediums = parsed.mediums;
       if (Array.isArray(parsed.questionSets)) this._questionSets = parsed.questionSets;
       if (Array.isArray(parsed.mcqQuestions)) this._mcqQuestions = parsed.mcqQuestions;
+      if (Array.isArray(parsed.liveTestFolders)) this._liveTestFolders = parsed.liveTestFolders;
       if (Array.isArray(parsed.liveTests)) this._liveTests = parsed.liveTests;
       if (Array.isArray(parsed.liveTestQuestions)) this._liveTestQuestions = parsed.liveTestQuestions;
       if (Array.isArray(parsed.liveTestSubmissions)) this._liveTestSubmissions = parsed.liveTestSubmissions;
@@ -100,6 +104,11 @@ class LmsAdminServiceClass {
     } catch (e) {
       console.warn('[LmsAdminService] Local store hydration notice:', e);
     }
+  }
+
+  async reloadFromStorage(): Promise<void> {
+    this._hydrated = false;
+    await this.hydrate();
   }
 
   private async _persist(): Promise<void> {
@@ -113,6 +122,7 @@ class LmsAdminServiceClass {
           mediums: this._mediums,
           questionSets: this._questionSets,
           mcqQuestions: this._mcqQuestions,
+          liveTestFolders: this._liveTestFolders,
           liveTests: this._liveTests,
           liveTestQuestions: this._liveTestQuestions,
           liveTestSubmissions: this._liveTestSubmissions,
@@ -380,7 +390,7 @@ class LmsAdminServiceClass {
       slug: SizeFormatter.slugify(params.title),
       description: params.description ?? null,
       displayOrder: params.displayOrder ?? 1,
-      isPublished: params.isPublished ?? true,
+      isPublished: params.isPublished ?? false,
       questionCount: 0,
       publishedSetsCount: 0,
     };
@@ -399,6 +409,13 @@ class LmsAdminServiceClass {
     await this.hydrate();
     const idx = this._chapters.findIndex((c) => c.id === chapter.id);
     if (idx !== -1) this._chapters[idx] = chapter;
+    const nextStatus = chapter.isPublished ? 'published' : 'draft';
+    this._questionSets = this._questionSets.map((s) =>
+      s.chapterId === chapter.id ? { ...s, status: nextStatus } : s
+    );
+    this._mcqQuestions = this._mcqQuestions.map((q) =>
+      q.chapterId === chapter.id ? { ...q, status: nextStatus } : q
+    );
     await this._persist();
     DataSync.emit('mcq');
   }
@@ -490,12 +507,14 @@ class LmsAdminServiceClass {
   ): Promise<LmsMcqQuestion[]> {
     await this.hydrate();
     const normLang = languageCode.toLowerCase();
+    const chapter = this._chapters.find((c) => c.id === chapterId);
+    const chapterPublished = Boolean(chapter?.isPublished);
     return this._mcqQuestions
       .filter(
         (q) =>
           q.chapterId === chapterId &&
           q.language.toLowerCase() === normLang &&
-          q.status === 'published'
+          (q.status === 'published' || chapterPublished)
       )
       .sort((a, b) => a.displayOrder - b.displayOrder);
   }
@@ -593,7 +612,59 @@ class LmsAdminServiceClass {
     return targetSet;
   }
 
-  // 3. Live Tests
+  // 3. Live Tests & Folders
+  async getLiveTestFolders(): Promise<LiveTestFolder[]> {
+    await this.hydrate();
+    return [...this._liveTestFolders];
+  }
+
+  async createLiveTestFolder(name: string, parentId?: string | null): Promise<LiveTestFolder> {
+    await this.hydrate();
+    const now = new Date().toISOString();
+    const folder: LiveTestFolder = {
+      id: uid(),
+      name: name.trim(),
+      parentId: parentId ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this._liveTestFolders.push(folder);
+    await this._persist();
+    DataSync.emit('liveTests');
+    return folder;
+  }
+
+  async updateLiveTestFolder(folder: LiveTestFolder): Promise<void> {
+    await this.hydrate();
+    const idx = this._liveTestFolders.findIndex((f) => f.id === folder.id);
+    if (idx !== -1) {
+      this._liveTestFolders[idx] = { ...folder, name: folder.name.trim(), updatedAt: new Date().toISOString() };
+    }
+    await this._persist();
+    DataSync.emit('liveTests');
+  }
+
+  async deleteLiveTestFolder(folderId: string): Promise<void> {
+    await this.hydrate();
+    const toDelete = new Set<string>([folderId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const f of this._liveTestFolders) {
+        if (f.parentId && toDelete.has(f.parentId) && !toDelete.has(f.id)) {
+          toDelete.add(f.id);
+          added = true;
+        }
+      }
+    }
+    this._liveTestFolders = this._liveTestFolders.filter((f) => !toDelete.has(f.id));
+    this._liveTests = this._liveTests.map((t) =>
+      t.folderId && toDelete.has(t.folderId) ? { ...t, folderId: null } : t
+    );
+    await this._persist();
+    DataSync.emit('liveTests');
+  }
+
   async getLiveTests(): Promise<LmsLiveTest[]> {
     await this.hydrate();
     return this._liveTests.map((t) => ({
@@ -608,6 +679,8 @@ class LmsAdminServiceClass {
     description: string;
     testDate: string;
     status?: string;
+    folderId?: string | null;
+    mediumCode?: string;
   }): Promise<LmsLiveTest> {
     await this.hydrate();
     const t: LmsLiveTest = {
@@ -619,6 +692,8 @@ class LmsAdminServiceClass {
       questionCount: 0,
       answersReleased: false,
       attemptsCount: 0,
+      folderId: params.folderId ?? null,
+      mediumCode: params.mediumCode ?? 'en',
       createdAt: new Date().toISOString(),
     };
     this._liveTests.unshift(t);
@@ -657,11 +732,48 @@ class LmsAdminServiceClass {
     DataSync.emit('liveTests');
   }
 
+  async updateLiveTestQuestion(q: LmsLiveTestQuestion): Promise<void> {
+    await this.hydrate();
+    const idx = this._liveTestQuestions.findIndex((item) => item.id === q.id);
+    if (idx !== -1) this._liveTestQuestions[idx] = q;
+    await this._persist();
+    DataSync.emit('liveTests');
+  }
+
   async deleteLiveTestQuestion(questionId: string): Promise<void> {
     await this.hydrate();
     this._liveTestQuestions = this._liveTestQuestions.filter((q) => q.id !== questionId);
     await this._persist();
     DataSync.emit('liveTests');
+  }
+
+  async importLiveTestQuestions(
+    testId: string,
+    parsed: ImportParseResult,
+    replaceExisting = false
+  ): Promise<number> {
+    await this.hydrate();
+    if (replaceExisting) {
+      this._liveTestQuestions = this._liveTestQuestions.filter((q) => q.testId !== testId);
+    }
+    const existingCount = this._liveTestQuestions.filter((q) => q.testId === testId).length;
+    const newQuestions: LmsLiveTestQuestion[] = parsed.validQuestions.map((row, idx) => ({
+      id: uid(),
+      testId,
+      questionKey: row.questionKey || `Q${existingCount + idx + 1}`,
+      questionText: row.questionText,
+      optionA: row.optionA,
+      optionB: row.optionB,
+      optionC: row.optionC,
+      optionD: row.optionD,
+      correctOption: row.correctOption,
+      explanation: row.explanation,
+      displayOrder: existingCount + idx + 1,
+    }));
+    this._liveTestQuestions.push(...newQuestions);
+    await this._persist();
+    DataSync.emit('liveTests');
+    return newQuestions.length;
   }
 
   async getLiveTestSubmissions(testId: string): Promise<LmsLiveTestSubmission[]> {
@@ -670,6 +782,13 @@ class LmsAdminServiceClass {
       .filter((s) => s.testId === testId)
       .sort((a, b) => b.marksObtained - a.marksObtained)
       .map((s, idx) => ({ ...s, rank: idx + 1 }));
+  }
+
+  async recordLiveTestSubmission(sub: LmsLiveTestSubmission): Promise<void> {
+    await this.hydrate();
+    this._liveTestSubmissions.unshift(sub);
+    await this._persist();
+    DataSync.emit('liveTests');
   }
 
   // 4. Notes & Folders
@@ -694,11 +813,32 @@ class LmsAdminServiceClass {
     return folder;
   }
 
+  async updateNoteFolder(folder: NoteFolder): Promise<void> {
+    await this.hydrate();
+    const idx = this._noteFolders.findIndex((f) => f.id === folder.id);
+    if (idx !== -1) {
+      this._noteFolders[idx] = { ...folder, name: folder.name.trim(), updatedAt: new Date().toISOString() };
+    }
+    await this._persist();
+    DataSync.emit('notes');
+  }
+
   async deleteNoteFolder(folderId: string): Promise<void> {
     await this.hydrate();
-    this._noteFolders = this._noteFolders.filter((f) => f.id !== folderId);
+    const toDelete = new Set<string>([folderId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const f of this._noteFolders) {
+        if (f.parentId && toDelete.has(f.parentId) && !toDelete.has(f.id)) {
+          toDelete.add(f.id);
+          added = true;
+        }
+      }
+    }
+    this._noteFolders = this._noteFolders.filter((f) => !toDelete.has(f.id));
     this._pdfMaterials = this._pdfMaterials.map((n) =>
-      n.folderId === folderId ? { ...n, folderId: null } : n
+      n.folderId && toDelete.has(n.folderId) ? { ...n, folderId: null } : n
     );
     await this._persist();
     DataSync.emit('notes');
@@ -716,6 +856,14 @@ class LmsAdminServiceClass {
     await this._persist();
     DataSync.emit('notes');
     return created;
+  }
+
+  async updatePdfMaterial(note: PdfMaterial): Promise<void> {
+    await this.hydrate();
+    const idx = this._pdfMaterials.findIndex((n) => n.id === note.id);
+    if (idx !== -1) this._pdfMaterials[idx] = note;
+    await this._persist();
+    DataSync.emit('notes');
   }
 
   async deletePdfMaterial(noteId: string): Promise<void> {

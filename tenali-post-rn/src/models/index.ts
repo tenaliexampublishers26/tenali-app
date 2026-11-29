@@ -232,6 +232,7 @@ export interface StudyNote {
   pageCount: number;
   languageCode: string;
   isFree: boolean;
+  allowDownload?: boolean;
 }
 
 export function studyNoteFromJson(json: Record<string, any>): StudyNote {
@@ -246,12 +247,14 @@ export function studyNoteFromJson(json: Record<string, any>): StudyNote {
     pageCount: Number(json.page_count ?? 1),
     languageCode: String(json.language_code ?? 'en'),
     isFree: json.is_free !== false,
+    allowDownload: Boolean(json.allow_download ?? json.allowDownload ?? false),
   };
 }
 
 export interface VideoFolder {
   id: string;
   examId: string;
+  parentFolderId?: string | null;
   name: string;
   description?: string | null;
   displayOrder: number;
@@ -262,6 +265,7 @@ export function videoFolderFromJson(json: Record<string, any>): VideoFolder {
   return {
     id: String(json.id ?? ''),
     examId: String(json.exam_id ?? json.examId ?? 'mts'),
+    parentFolderId: json.parent_folder_id ?? json.parentFolderId ?? null,
     name: String(json.name ?? ''),
     description: json.description ?? null,
     displayOrder: Number(json.display_order ?? json.displayOrder ?? 0),

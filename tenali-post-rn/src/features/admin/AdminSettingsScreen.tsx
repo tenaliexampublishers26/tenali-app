@@ -130,13 +130,13 @@ const styles = StyleSheet.create({
   scroll: { padding: 16, gap: 12, paddingBottom: 40 },
   card: { padding: 14, gap: 12 },
   toggleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  toggleLabel: { fontSize: 14, fontWeight: '700', color: AppColors.primaryNavy },
+  toggleLabel: { fontSize: 14, fontWeight: '500', color: AppColors.primaryNavy },
   diagBox: {
     backgroundColor: AppColors.surfaceCream,
     padding: 12,
     borderRadius: 10,
     gap: 4,
   },
-  diagStatus: { fontSize: 13, fontWeight: '800', color: AppColors.primaryNavy },
+  diagStatus: { fontSize: 13, fontWeight: '600', color: AppColors.primaryNavy },
   diagMsg: { fontSize: 12, color: AppColors.textSecondary },
 });

@@ -76,7 +76,7 @@ class AuthServiceClass {
       this._currentUser = {
         id: 'example-student-01',
         email: AppConstants.exampleLoginEmail,
-        fullName: 'Example Candidate',
+        fullName: 'Student Candidate',
         phoneNumber: '9876543210',
         location: 'Tenali Postal Division',
         postalCircle: 'Andhra Pradesh Circle',

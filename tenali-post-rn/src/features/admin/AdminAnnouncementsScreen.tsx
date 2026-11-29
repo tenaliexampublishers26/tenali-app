@@ -124,7 +124,7 @@ export const AdminAnnouncementsScreen: React.FC = () => {
                   setModalOpen(false);
                 }}
               >
-                <Text style={{ color: '#fff', fontWeight: '700' }}>Publish</Text>
+                <Text style={{ color: '#fff', fontWeight: '500' }}>Publish</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -138,13 +138,13 @@ const styles = StyleSheet.create({
   list: { padding: 16, gap: 12 },
   card: { padding: 14, gap: 8 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  title: { flex: 1, fontSize: 15, fontWeight: '800', color: AppColors.primaryNavy },
+  title: { flex: 1, fontSize: 15, fontWeight: '600', color: AppColors.primaryNavy },
   msg: { fontSize: 13, color: AppColors.textSecondary },
   actions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
   btn: { backgroundColor: AppColors.surfaceCream, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
-  btnText: { fontSize: 12, fontWeight: '700', color: AppColors.primaryNavy },
+  btnText: { fontSize: 12, fontWeight: '500', color: AppColors.primaryNavy },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 20 },
   modalCard: { backgroundColor: AppColors.surfaceWhite, borderRadius: 16, padding: 18, gap: 12 },
-  modalTitle: { fontSize: 17, fontWeight: '800', color: AppColors.primaryNavy },
+  modalTitle: { fontSize: 17, fontWeight: '600', color: AppColors.primaryNavy },
   modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
 });

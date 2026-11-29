@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState } from 'react';
 import { ImportParseResult } from '../core/utils/mcqImportParser';
 import {
   defaultLmsSettings,
+  LiveTestFolder,
   LmsAuditLog,
   LmsLiveTest,
   LmsLiveTestQuestion,
@@ -23,6 +24,7 @@ interface LmsAdminContextValue {
   auditLogs: LmsAuditLog[];
   topics: McqTopic[];
   mediums: McqMedium[];
+  liveTestFolders: LiveTestFolder[];
   liveTests: LmsLiveTest[];
   noteFolders: NoteFolder[];
   notes: PdfMaterial[];
@@ -82,21 +84,34 @@ interface LmsAdminContextValue {
     publishImmediately: boolean;
     replaceExisting: boolean;
   }) => Promise<McqQuestionSet>;
+  createLiveTestFolder: (name: string, parentId?: string | null) => Promise<LiveTestFolder>;
+  updateLiveTestFolder: (folder: LiveTestFolder) => Promise<void>;
+  deleteLiveTestFolder: (folderId: string) => Promise<void>;
   createLiveTest: (params: {
     title: string;
     description: string;
     testDate: string;
     status?: string;
+    folderId?: string | null;
+    mediumCode?: string;
   }) => Promise<LmsLiveTest>;
   updateLiveTest: (test: LmsLiveTest) => Promise<void>;
   deleteLiveTest: (testId: string) => Promise<void>;
   getLiveTestQuestions: (testId: string) => Promise<LmsLiveTestQuestion[]>;
   addLiveTestQuestion: (q: LmsLiveTestQuestion) => Promise<void>;
+  updateLiveTestQuestion: (q: LmsLiveTestQuestion) => Promise<void>;
   deleteLiveTestQuestion: (questionId: string) => Promise<void>;
+  importLiveTestQuestions: (
+    testId: string,
+    parsed: ImportParseResult,
+    replaceExisting?: boolean
+  ) => Promise<number>;
   getLiveTestSubmissions: (testId: string) => Promise<LmsLiveTestSubmission[]>;
   createNoteFolder: (name: string, parentId?: string | null) => Promise<NoteFolder>;
+  updateNoteFolder: (folder: NoteFolder) => Promise<void>;
   deleteNoteFolder: (folderId: string) => Promise<void>;
   createPdfMaterial: (note: PdfMaterial) => Promise<PdfMaterial>;
+  updatePdfMaterial: (note: PdfMaterial) => Promise<void>;
   deletePdfMaterial: (noteId: string) => Promise<void>;
 }
 
@@ -109,6 +124,7 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
   const [auditLogs, setAuditLogs] = useState<LmsAuditLog[]>([]);
   const [topics, setTopics] = useState<McqTopic[]>([]);
   const [mediums, setMediums] = useState<McqMedium[]>([]);
+  const [liveTestFolders, setLiveTestFolders] = useState<LiveTestFolder[]>([]);
   const [liveTests, setLiveTests] = useState<LmsLiveTest[]>([]);
   const [noteFolders, setNoteFolders] = useState<NoteFolder[]>([]);
   const [notes, setNotes] = useState<PdfMaterial[]>([]);
@@ -127,10 +143,11 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
     setIsLoading(true);
     setErrorMessage(null);
     try {
-      const [s, t, m, lt, nf, n, stu, logs] = await Promise.all([
+      const [s, t, m, ltf, lt, nf, n, stu, logs] = await Promise.all([
         LmsAdminService.getSettings(),
         LmsAdminService.getTopics(),
         LmsAdminService.getMediums(),
+        LmsAdminService.getLiveTestFolders(),
         LmsAdminService.getLiveTests(),
         LmsAdminService.getNoteFolders(),
         LmsAdminService.getNotes(),
@@ -140,6 +157,7 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
       setSettings(s);
       setTopics(t);
       setMediums(m);
+      setLiveTestFolders(ltf);
       setLiveTests(lt);
       setNoteFolders(nf);
       setNotes(n);
@@ -291,11 +309,30 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
     return res;
   };
 
+  const createLiveTestFolder = async (name: string, parentId?: string | null) => {
+    const f = await LmsAdminService.createLiveTestFolder(name, parentId);
+    setLiveTestFolders(await LmsAdminService.getLiveTestFolders());
+    return f;
+  };
+
+  const updateLiveTestFolder = async (folder: LiveTestFolder) => {
+    await LmsAdminService.updateLiveTestFolder(folder);
+    setLiveTestFolders(await LmsAdminService.getLiveTestFolders());
+  };
+
+  const deleteLiveTestFolder = async (folderId: string) => {
+    await LmsAdminService.deleteLiveTestFolder(folderId);
+    setLiveTestFolders(await LmsAdminService.getLiveTestFolders());
+    setLiveTests(await LmsAdminService.getLiveTests());
+  };
+
   const createLiveTest = async (params: {
     title: string;
     description: string;
     testDate: string;
     status?: string;
+    folderId?: string | null;
+    mediumCode?: string;
   }) => {
     const t = await LmsAdminService.createLiveTest(params);
     setLiveTests(await LmsAdminService.getLiveTests());
@@ -320,9 +357,24 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
     setLiveTests(await LmsAdminService.getLiveTests());
   };
 
+  const updateLiveTestQuestion = async (q: LmsLiveTestQuestion) => {
+    await LmsAdminService.updateLiveTestQuestion(q);
+    setLiveTests(await LmsAdminService.getLiveTests());
+  };
+
   const deleteLiveTestQuestion = async (questionId: string) => {
     await LmsAdminService.deleteLiveTestQuestion(questionId);
     setLiveTests(await LmsAdminService.getLiveTests());
+  };
+
+  const importLiveTestQuestions = async (
+    testId: string,
+    parsed: ImportParseResult,
+    replaceExisting = false
+  ) => {
+    const count = await LmsAdminService.importLiveTestQuestions(testId, parsed, replaceExisting);
+    setLiveTests(await LmsAdminService.getLiveTests());
+    return count;
   };
 
   const getLiveTestSubmissions = (testId: string) =>
@@ -332,6 +384,11 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
     const f = await LmsAdminService.createNoteFolder(name, parentId);
     setNoteFolders(await LmsAdminService.getNoteFolders());
     return f;
+  };
+
+  const updateNoteFolder = async (folder: NoteFolder) => {
+    await LmsAdminService.updateNoteFolder(folder);
+    setNoteFolders(await LmsAdminService.getNoteFolders());
   };
 
   const deleteNoteFolder = async (folderId: string) => {
@@ -346,6 +403,11 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
     return created;
   };
 
+  const updatePdfMaterial = async (note: PdfMaterial) => {
+    await LmsAdminService.updatePdfMaterial(note);
+    setNotes(await LmsAdminService.getNotes());
+  };
+
   const deletePdfMaterial = async (noteId: string) => {
     await LmsAdminService.deletePdfMaterial(noteId);
     setNotes(await LmsAdminService.getNotes());
@@ -358,6 +420,7 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
         auditLogs,
         topics,
         mediums,
+        liveTestFolders,
         liveTests,
         noteFolders,
         notes,
@@ -392,16 +455,23 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
         deleteMcqQuestion,
         clearMcqQuestionSet,
         importMcqQuestions,
+        createLiveTestFolder,
+        updateLiveTestFolder,
+        deleteLiveTestFolder,
         createLiveTest,
         updateLiveTest,
         deleteLiveTest,
         getLiveTestQuestions,
         addLiveTestQuestion,
+        updateLiveTestQuestion,
         deleteLiveTestQuestion,
+        importLiveTestQuestions,
         getLiveTestSubmissions,
         createNoteFolder,
+        updateNoteFolder,
         deleteNoteFolder,
         createPdfMaterial,
+        updatePdfMaterial,
         deletePdfMaterial,
       }}
     >

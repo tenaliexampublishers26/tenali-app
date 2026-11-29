@@ -93,9 +93,25 @@ export function getYouTubeEmbedUrl(videoId: string): string {
   return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1&fs=1`;
 }
 
-/** Builds a full-bleed responsive HTML5 iframe wrapper for mobile WebViews. */
-export function buildYouTubeEmbedHtml(videoId: string): string {
-  const embedUrl = getYouTubeEmbedUrl(videoId);
+export function getYouTubePlaylistEmbedUrl(playlistId: string): string {
+  return `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(playlistId)}&rel=0&modestbranding=1&playsinline=1&fs=1`;
+}
+
+/** Resolves a privacy-enhanced in-app embed URL for a single YouTube video OR playlist URL. */
+export function getYouTubeAnyEmbedUrl(input?: string | null): string | null {
+  const videoId = extractYouTubeVideoId(input);
+  const playlistId = extractYouTubePlaylistId(input);
+
+  if (videoId && playlistId) {
+    return `https://www.youtube-nocookie.com/embed/${videoId}?list=${encodeURIComponent(playlistId)}&rel=0&modestbranding=1&playsinline=1&fs=1`;
+  }
+  if (videoId) return getYouTubeEmbedUrl(videoId);
+  if (playlistId) return getYouTubePlaylistEmbedUrl(playlistId);
+  return null;
+}
+
+/** Builds a full-bleed responsive HTML5 iframe wrapper for mobile WebViews without external redirects. */
+export function buildYouTubeEmbedHtmlFromUrl(embedUrl: string): string {
   return `<!DOCTYPE html>
 <html>
   <head>
@@ -105,15 +121,23 @@ export function buildYouTubeEmbedHtml(videoId: string): string {
       html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
       iframe { width: 100%; height: 100%; border: 0; }
     </style>
+    <script>
+      window.open = function() { return null; };
+    </script>
   </head>
   <body>
     <iframe
       src="${embedUrl}"
+      sandbox="allow-scripts allow-same-origin allow-presentation"
       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
       allowfullscreen
     ></iframe>
   </body>
 </html>`;
+}
+
+export function buildYouTubeEmbedHtml(videoId: string): string {
+  return buildYouTubeEmbedHtmlFromUrl(getYouTubeEmbedUrl(videoId));
 }
 
 function decodeXmlEntities(str: string): string {

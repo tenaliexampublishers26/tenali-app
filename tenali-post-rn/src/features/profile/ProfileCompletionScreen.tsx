@@ -19,15 +19,16 @@ export const ProfileCompletionScreen: React.FC = () => {
   const { user, updateProfile, isLoading } = useAuth();
 
   const [fullName, setFullName] = useState(user?.fullName ?? '');
+  const [email, setEmail] = useState(user?.email ?? '');
   const [phoneNumber, setPhoneNumber] = useState(user?.phoneNumber ?? '');
   const [location, setLocation] = useState(user?.location ?? user?.postalCircle ?? '');
 
   const handleSave = async () => {
-    if (!fullName.trim() || !phoneNumber.trim() || !location.trim()) {
-      Alert.alert('Missing Details', 'Please fill in Full Name, Phone Number, and Postal Circle / Location.');
+    if (!fullName.trim() || !phoneNumber.trim() || !location.trim() || !(email.trim() || user?.email)) {
+      Alert.alert('Missing Details', 'Please fill in Full Name, Email Address, Mobile Number, and Location.');
       return;
     }
-    const ok = await updateProfile(fullName, phoneNumber, location);
+    const ok = await updateProfile(fullName.trim(), phoneNumber.trim(), location.trim());
     if (ok) {
       navigation.reset({ index: 0, routes: [{ name: 'MainNav' }] });
     } else {
@@ -57,9 +58,13 @@ export const ProfileCompletionScreen: React.FC = () => {
           <View style={styles.field}>
             <Text style={styles.label}>Email Address</Text>
             <TextInput
-              style={[AppStyles.input, { backgroundColor: AppColors.surfaceCream }]}
-              value={user?.email ?? ''}
-              editable={false}
+              style={[AppStyles.input, !!user?.email && { backgroundColor: AppColors.surfaceCream }]}
+              value={email}
+              onChangeText={setEmail}
+              editable={!user?.email}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              placeholder="Enter email address"
             />
           </View>
 
@@ -103,9 +108,9 @@ export const ProfileCompletionScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   scroll: { padding: 20, gap: 14 },
-  heading: { fontSize: 22, fontWeight: '800', color: AppColors.primaryNavy },
+  heading: { fontSize: 22, fontWeight: '600', color: AppColors.primaryNavy },
   subtext: { fontSize: 13, color: AppColors.textSecondary },
   card: { padding: 18, gap: 14 },
   field: { gap: 6 },
-  label: { fontSize: 13, fontWeight: '700', color: AppColors.primaryNavy },
+  label: { fontSize: 13, fontWeight: '500', color: AppColors.primaryNavy },
 });

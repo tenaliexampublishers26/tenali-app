@@ -123,8 +123,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { fontSize: 28, fontWeight: '800', color: AppColors.goldGradientEnd },
-  name: { fontSize: 19, fontWeight: '800', color: AppColors.primaryNavy, marginTop: 4 },
+  avatarText: { fontSize: 28, fontWeight: '600', color: AppColors.goldGradientEnd },
+  name: { fontSize: 19, fontWeight: '600', color: AppColors.primaryNavy, marginTop: 4 },
   email: { fontSize: 13, color: AppColors.textSecondary },
   badge: {
     marginTop: 4,
@@ -135,11 +135,11 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 8,
   },
-  badgeText: { fontSize: 11, fontWeight: '800', color: AppColors.primaryNavy },
+  badgeText: { fontSize: 11, fontWeight: '600', color: AppColors.primaryNavy },
   formCard: { padding: 16, gap: 12 },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: AppColors.primaryNavy },
+  sectionTitle: { fontSize: 16, fontWeight: '600', color: AppColors.primaryNavy },
   field: { gap: 4 },
-  label: { fontSize: 12, fontWeight: '700', color: AppColors.textSecondary },
+  label: { fontSize: 12, fontWeight: '500', color: AppColors.textSecondary },
   adminBanner: {
     padding: 16,
     flexDirection: 'row',
@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
     gap: 12,
     borderColor: AppColors.secondaryMaroon,
   },
-  adminTitle: { fontSize: 15, fontWeight: '800', color: AppColors.secondaryMaroon },
+  adminTitle: { fontSize: 15, fontWeight: '600', color: AppColors.secondaryMaroon },
   adminSub: { fontSize: 12, color: AppColors.textSecondary },
   logoutBtn: {
     flexDirection: 'row',
@@ -160,5 +160,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#FECACA',
   },
-  logoutText: { fontSize: 15, fontWeight: '700', color: AppColors.secondaryMaroon },
+  logoutText: { fontSize: 15, fontWeight: '500', color: AppColors.secondaryMaroon },
 });

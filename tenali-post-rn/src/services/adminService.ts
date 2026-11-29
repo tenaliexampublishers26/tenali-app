@@ -62,6 +62,12 @@ class AdminServiceClass {
   private _auditLogs: AdminAuditLog[] = [];
   private _submissions: LiveTestSubmission[] = [];
 
+  async reloadFromStorage(): Promise<void> {
+    this._coreHydrated = false;
+    this._videosHydrated = false;
+    await Promise.all([this._hydrateCoreStore(), this._hydrateVideoStore()]);
+  }
+
   private async _hydrateCoreStore(): Promise<void> {
     if (this._coreHydrated) return;
     this._coreHydrated = true;
@@ -346,6 +352,42 @@ class AdminServiceClass {
         const parsed = JSON.parse(rawVideos);
         if (Array.isArray(parsed)) this._videos = parsed.map(videoLessonFromJson);
       }
+      if (!rawFolders && !rawVideos && this._videoFolders.length === 0 && this._videos.length === 0) {
+        this._videoFolders = [
+          {
+            id: 'vfolder-playlist-root',
+            examId: 'mts',
+            parentFolderId: null,
+            name: 'Departmental Video Classes',
+            description: 'Organized video folders and playlists',
+            displayOrder: 1,
+          },
+          {
+            id: 'vfolder-playlist-sub',
+            examId: 'mts',
+            parentFolderId: 'vfolder-playlist-root',
+            name: 'YouTube Playlist Series',
+            description: 'Plays directly inside the app without redirecting to YouTube',
+            displayOrder: 1,
+          },
+        ];
+        this._videos = [
+          {
+            id: 'vid-playlist-plpwbflwshzsk',
+            examId: 'mts',
+            folderId: 'vfolder-playlist-sub',
+            chapterId: null,
+            title: 'YouTube Playlist Series',
+            description: 'Embedded playlist — plays inside Tenali Post only',
+            videoUrl: 'https://youtube.com/playlist?list=PLPwBFLWshzsk&si=McHZcBT5o1POZNil',
+            thumbnailUrl: null,
+            duration: 'Playlist',
+            languageCode: 'te',
+            isFree: true,
+            displayOrder: 1,
+          },
+        ];
+      }
     } catch (e) {
       console.warn('[AdminService] Local video store hydration notice:', e);
     }
@@ -374,11 +416,22 @@ class AdminServiceClass {
         const { data, error } = await query;
         if (!error && Array.isArray(data)) {
           const remote = data.map(videoFolderFromJson);
-          if (!examId) {
-            this._videoFolders = remote;
+          if (remote.length > 0 && !examId) {
+            const remoteIds = new Set(remote.map((r) => r.id));
+            const localOnly = this._videoFolders.filter((f) => !remoteIds.has(f.id));
+            this._videoFolders = [...remote, ...localOnly];
             await this._persistVideoStore();
           }
-          return remote;
+          if (remote.length > 0) {
+            const remoteIds = new Set(remote.map((r) => r.id));
+            const localOnly = (examId
+              ? this._videoFolders.filter((f) => f.examId === examId)
+              : this._videoFolders
+            ).filter((f) => !remoteIds.has(f.id));
+            return [...remote, ...localOnly].sort(
+              (a, b) => a.displayOrder - b.displayOrder
+            );
+          }
         }
       } catch (e) {
         console.warn('[AdminService] Remote video_folders query notice:', e);
@@ -402,13 +455,24 @@ class AdminServiceClass {
 
     if (this._hasLiveAuthSession && SupabaseService.client) {
       try {
-        await SupabaseService.client.from('video_folders').upsert({
+        const { error } = await SupabaseService.client.from('video_folders').upsert({
           id: folder.id,
           exam_id: folder.examId,
+          parent_folder_id: folder.parentFolderId ?? null,
           name: folder.name,
           description: folder.description ?? null,
           display_order: folder.displayOrder,
         });
+        if (error) {
+          // Fallback if parent_folder_id migration hasn't been applied in Supabase yet
+          await SupabaseService.client.from('video_folders').upsert({
+            id: folder.id,
+            exam_id: folder.examId,
+            name: folder.name,
+            description: folder.description ?? null,
+            display_order: folder.displayOrder,
+          });
+        }
       } catch (e) {
         console.warn('[AdminService] Remote video_folder upsert notice:', e);
       }
@@ -429,9 +493,20 @@ class AdminServiceClass {
     adminEmail = AppConstants.authorizedAdminEmail
   ): Promise<void> {
     await this._hydrateVideoStore();
-    this._videoFolders = this._videoFolders.filter((f) => f.id !== folderId);
+    const toDelete = new Set<string>([folderId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const f of this._videoFolders) {
+        if (f.parentFolderId && toDelete.has(f.parentFolderId) && !toDelete.has(f.id)) {
+          toDelete.add(f.id);
+          added = true;
+        }
+      }
+    }
+    this._videoFolders = this._videoFolders.filter((f) => !toDelete.has(f.id));
     this._videos = this._videos.map((v) =>
-      v.folderId === folderId ? { ...v, folderId: null } : v
+      v.folderId && toDelete.has(v.folderId) ? { ...v, folderId: null } : v
     );
     await this._persistVideoStore();
 
@@ -465,11 +540,22 @@ class AdminServiceClass {
         const { data, error } = await query;
         if (!error && Array.isArray(data)) {
           const remote = data.map(videoLessonFromJson);
-          if (!examId) {
-            this._videos = remote;
+          if (remote.length > 0 && !examId) {
+            const remoteIds = new Set(remote.map((r) => r.id));
+            const localOnly = this._videos.filter((v) => !remoteIds.has(v.id));
+            this._videos = [...remote, ...localOnly];
             await this._persistVideoStore();
           }
-          return remote;
+          if (remote.length > 0) {
+            const remoteIds = new Set(remote.map((r) => r.id));
+            const localOnly = (examId
+              ? this._videos.filter((v) => v.examId === examId)
+              : this._videos
+            ).filter((v) => !remoteIds.has(v.id));
+            return [...remote, ...localOnly].sort(
+              (a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0)
+            );
+          }
         }
       } catch (e) {
         console.warn('[AdminService] Remote videos query notice:', e);

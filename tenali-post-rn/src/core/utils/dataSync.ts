@@ -9,22 +9,75 @@ export type DataSyncTopic =
   | 'settings';
 
 type Listener = (topic: DataSyncTopic) => void;
+type ExternalRefreshHook = () => Promise<void>;
 
 class DataSyncBus {
   private _listeners = new Set<Listener>();
+  private _externalHooks = new Set<ExternalRefreshHook>();
   private _version = 0;
+  private _channel: BroadcastChannel | null = null;
 
-  get version(): number {
-    return this._version;
+  constructor() {
+    if (typeof window !== 'undefined') {
+      if (typeof BroadcastChannel !== 'undefined') {
+        try {
+          this._channel = new BroadcastChannel('tenali_data_sync');
+          this._channel.onmessage = (ev) => {
+            const topic = (ev?.data as DataSyncTopic) || 'all';
+            this._handleExternalSync(topic);
+          };
+        } catch {
+          this._channel = null;
+        }
+      }
+      window.addEventListener?.('storage', (ev) => {
+        if (
+          ev.key &&
+          (ev.key.includes('tenali_post') || ev.key.includes('tenali_'))
+        ) {
+          this._handleExternalSync('all');
+        }
+      });
+    }
   }
 
-  emit(topic: DataSyncTopic = 'all'): void {
+  private async _handleExternalSync(topic: DataSyncTopic) {
+    for (const hook of this._externalHooks) {
+      try {
+        await hook();
+      } catch {
+        // ignore hook errors
+      }
+    }
+    this._notifyLocal(topic);
+  }
+
+  private _notifyLocal(topic: DataSyncTopic) {
     this._version++;
     for (const listener of this._listeners) {
       try {
         listener(topic);
       } catch {
         // ignore subscriber errors
+      }
+    }
+  }
+
+  get version(): number {
+    return this._version;
+  }
+
+  registerExternalRefresh(hook: ExternalRefreshHook): void {
+    this._externalHooks.add(hook);
+  }
+
+  emit(topic: DataSyncTopic = 'all'): void {
+    this._notifyLocal(topic);
+    if (this._channel) {
+      try {
+        this._channel.postMessage(topic);
+      } catch {
+        // ignore broadcast errors
       }
     }
   }

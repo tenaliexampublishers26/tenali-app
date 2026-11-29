@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import {
   Linking,
   ScrollView,
@@ -12,8 +12,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AppColors, AppStyles } from '../../core/theme';
 import { DataSync } from '../../core/utils/dataSync';
-import { Exam } from '../../models';
-import { DataService } from '../../services/dataService';
 import { useAuth } from '../../providers/AuthContext';
 import { useLmsAdmin } from '../../providers/LmsAdminContext';
 import { useNotifications } from '../../providers/NotificationContext';
@@ -27,13 +25,10 @@ export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
   const { user, isAdmin } = useAuth();
   const { settings, loadPublicSettings } = useLmsAdmin();
   const { loadAnnouncements } = useNotifications();
-  const [exams, setExams] = useState<Exam[]>([]);
 
   const refreshHome = useCallback(async () => {
     loadPublicSettings();
     loadAnnouncements(user?.id, isAdmin);
-    const list = await DataService.getExams();
-    setExams(list);
   }, [user?.id, isAdmin]);
 
   useEffect(() => {
@@ -42,9 +37,7 @@ export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
       if (
         topic === 'all' ||
         topic === 'settings' ||
-        topic === 'exams' ||
-        topic === 'announcements' ||
-        topic === 'mcq'
+        topic === 'announcements'
       ) {
         refreshHome();
       }
@@ -166,32 +159,6 @@ export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
           onPress={() => navigation.navigate('Notifications')}
         />
       </View>
-
-      {/* Exam Categories Preview */}
-      <View style={styles.sectionRow}>
-        <Text style={styles.sectionHeading}>Postal Exam Cadres</Text>
-        <TouchableOpacity onPress={() => onSelectTab('McqTab')}>
-          <Text style={styles.viewAll}>View All →</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={{ gap: 10 }}>
-        {exams.map((ex) => (
-          <TouchableOpacity
-            key={ex.id}
-            style={[AppStyles.card, styles.examRow]}
-            onPress={() => onSelectTab('McqTab')}
-          >
-            <View style={styles.examCodeBox}>
-              <Text style={styles.examCode}>{ex.code}</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.examTitle}>{ex.title}</Text>
-              <Text style={styles.examSub}>{ex.subtitle}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={AppColors.textMuted} />
-          </TouchableOpacity>
-        ))}
-      </View>
     </ScrollView>
   );
 };
@@ -215,7 +182,7 @@ const QuickModuleCard: React.FC<{
 const styles = StyleSheet.create({
   scroll: { padding: 16, gap: 16, paddingBottom: 32 },
   maintenance: { alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
-  maintTitle: { fontSize: 20, fontWeight: '800', color: AppColors.primaryNavy },
+  maintTitle: { fontSize: 20, fontWeight: '600', color: AppColors.primaryNavy },
   maintSub: { fontSize: 14, color: AppColors.textSecondary, textAlign: 'center' },
   ticker: {
     flexDirection: 'row',
@@ -226,7 +193,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  tickerText: { flex: 1, color: AppColors.goldGradientStart, fontSize: 12, fontWeight: '700' },
+  tickerText: { flex: 1, color: AppColors.goldGradientStart, fontSize: 12, fontWeight: '500' },
   welcomeCard: {
     borderRadius: 16,
     padding: 18,
@@ -245,8 +212,8 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 8,
   },
-  sessionText: { fontSize: 10, fontWeight: '800', color: AppColors.primaryNavy },
-  welcomeHello: { fontSize: 20, fontWeight: '800', color: AppColors.primaryNavy },
+  sessionText: { fontSize: 10, fontWeight: '600', color: AppColors.primaryNavy },
+  welcomeHello: { fontSize: 20, fontWeight: '600', color: AppColors.primaryNavy },
   welcomeSub: { fontSize: 13, color: AppColors.textSecondary, marginTop: 2 },
   liveBanner: {
     backgroundColor: AppColors.secondaryMaroon,
@@ -267,12 +234,10 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#4ADE80' },
-  livePillText: { color: AppColors.surfaceWhite, fontSize: 10, fontWeight: '800' },
-  liveTitle: { color: AppColors.surfaceWhite, fontSize: 16, fontWeight: '800' },
+  livePillText: { color: AppColors.surfaceWhite, fontSize: 10, fontWeight: '600' },
+  liveTitle: { color: AppColors.surfaceWhite, fontSize: 16, fontWeight: '600' },
   liveSub: { color: '#FEE2E2', fontSize: 12 },
-  sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  sectionHeading: { fontSize: 16, fontWeight: '800', color: AppColors.primaryNavy },
-  viewAll: { fontSize: 13, fontWeight: '700', color: AppColors.viewAllRed },
+  sectionHeading: { fontSize: 16, fontWeight: '600', color: AppColors.primaryNavy },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   moduleCard: { width: '48%', padding: 14, gap: 6 },
   moduleIcon: {
@@ -282,20 +247,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  moduleTitle: { fontSize: 15, fontWeight: '800', color: AppColors.primaryNavy },
+  moduleTitle: { fontSize: 15, fontWeight: '600', color: AppColors.primaryNavy },
   moduleSub: { fontSize: 12, color: AppColors.textSecondary },
-  examRow: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  examCodeBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: AppColors.surfaceCream,
-    borderWidth: 1,
-    borderColor: AppColors.borderWarmSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  examCode: { fontSize: 12, fontWeight: '800', color: AppColors.primaryNavy },
-  examTitle: { fontSize: 14, fontWeight: '800', color: AppColors.primaryNavy },
-  examSub: { fontSize: 12, color: AppColors.textSecondary, marginTop: 2 },
 });

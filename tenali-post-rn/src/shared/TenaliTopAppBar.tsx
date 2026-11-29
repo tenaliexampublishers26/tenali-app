@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 17,
-    fontWeight: '800',
+    fontWeight: '600',
     color: AppColors.primaryNavy,
     letterSpacing: 0.2,
   },
@@ -154,6 +154,6 @@ const styles = StyleSheet.create({
   badgeText: {
     color: AppColors.surfaceWhite,
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 });

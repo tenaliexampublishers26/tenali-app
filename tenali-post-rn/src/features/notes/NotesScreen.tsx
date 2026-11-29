@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -10,16 +10,17 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AppColors, AppStyles } from '../../core/theme';
-import { AppConstants } from '../../core/constants';
 import { DataSync } from '../../core/utils/dataSync';
 import { DataService } from '../../services/dataService';
 import { StudyNote } from '../../models';
+import { NoteFolder } from '../../models/lms';
 import { useLmsAdmin } from '../../providers/LmsAdminContext';
 
 export const NotesScreen: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { notes: lmsNotes, loadOverview } = useLmsAdmin();
-  const [selectedExamId, setSelectedExamId] = useState('mts');
+  const { noteFolders, notes: lmsNotes, loadOverview } = useLmsAdmin();
+  const [selectedExamId] = useState('mts');
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [notes, setNotes] = useState<StudyNote[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -54,60 +55,124 @@ export const NotesScreen: React.FC = () => {
     });
   }, [loadAll]);
 
-  const combinedNotes: StudyNote[] = [
-    ...notes,
-    ...lmsNotes.map((m) => ({
-      id: m.id,
-      examId: selectedExamId,
-      title: m.title,
-      description: m.description || 'Protected Study Material',
-      fileUrl: m.pdfUrl,
-      fileSize: m.fileSize,
-      pageCount: m.pagesCount,
-      languageCode: 'en',
-      isFree: m.isFree,
-    })),
-  ];
+  const folderMap = useMemo(() => {
+    const map = new Map<string, NoteFolder>();
+    for (const f of noteFolders) map.set(f.id, f);
+    return map;
+  }, [noteFolders]);
+
+  const currentFolder = currentFolderId ? folderMap.get(currentFolderId) ?? null : null;
+
+  const breadcrumbTrail = useMemo(() => {
+    const trail: NoteFolder[] = [];
+    const seen = new Set<string>();
+    let cursor = currentFolder;
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      trail.unshift(cursor);
+      cursor = cursor.parentId ? folderMap.get(cursor.parentId) ?? null : null;
+    }
+    return trail;
+  }, [currentFolder, folderMap]);
+
+  const childFolders = useMemo(
+    () => noteFolders.filter((f) => (f.parentId ?? null) === (currentFolderId ?? null)),
+    [noteFolders, currentFolderId]
+  );
+
+  const combinedNotes: StudyNote[] = useMemo(() => {
+    const lmsFiltered = lmsNotes
+      .filter(
+        (m) =>
+          (m.folderId ?? null) === (currentFolderId ?? null) &&
+          m.isPublished !== false
+      )
+      .map((m) => ({
+        id: m.id,
+        examId: selectedExamId,
+        title: m.title,
+        description: m.description || 'Protected Study Material',
+        fileUrl: m.pdfUrl,
+        fileSize: m.fileSize,
+        pageCount: m.pagesCount,
+        languageCode: m.mediumCode || 'en',
+        isFree: m.isFree,
+        allowDownload: m.allowDownload,
+      }));
+    return currentFolderId === null ? [...notes, ...lmsFiltered] : lmsFiltered;
+  }, [notes, lmsNotes, currentFolderId, selectedExamId]);
 
   return (
     <View style={AppStyles.screenContainer}>
-      <View style={styles.filterRow}>
-        {AppConstants.exams.slice(0, 4).map((ex) => {
-          const active = selectedExamId === ex.id;
-          return (
-            <TouchableOpacity
-              key={ex.id}
-              style={[styles.chip, active && styles.chipActive]}
-              onPress={() => setSelectedExamId(ex.id)}
-            >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                {ex.code}
-              </Text>
+      {currentFolderId && (
+        <View style={styles.breadcrumbBar}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => setCurrentFolderId(currentFolder?.parentId ?? null)}
+          >
+            <Ionicons name="arrow-back" size={16} color={AppColors.primaryNavy} />
+            <Text style={styles.backText}>Back</Text>
+          </TouchableOpacity>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ alignItems: 'center', gap: 6 }}>
+            <TouchableOpacity onPress={() => setCurrentFolderId(null)}>
+              <Text style={styles.backText}>Notes</Text>
             </TouchableOpacity>
-          );
-        })}
-      </View>
+            {breadcrumbTrail.map((crumb, idx) => (
+              <React.Fragment key={crumb.id}>
+                <Ionicons name="chevron-forward" size={14} color={AppColors.textMuted} />
+                <TouchableOpacity
+                  disabled={idx === breadcrumbTrail.length - 1}
+                  onPress={() => setCurrentFolderId(crumb.id)}
+                >
+                  <Text
+                    style={
+                      idx === breadcrumbTrail.length - 1
+                        ? styles.breadcrumbActive
+                        : styles.backText
+                    }
+                  >
+                    {crumb.name}
+                  </Text>
+                </TouchableOpacity>
+              </React.Fragment>
+            ))}
+          </ScrollView>
+        </View>
+      )}
 
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={AppColors.primaryNavy} />
         </View>
       ) : (
-        <FlatList
-          data={combinedNotes}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={
-            <View style={styles.center}>
-              <Ionicons name="document-text-outline" size={52} color={AppColors.textMuted} />
-              <Text style={styles.emptyTitle}>No Study Notes Available</Text>
-              <Text style={styles.emptySub}>
-                Protected PDF guides uploaded by Admin will appear here.
-              </Text>
-            </View>
-          }
-          renderItem={({ item }) => (
+        <ScrollView contentContainerStyle={styles.list}>
+          {childFolders.map((f) => {
+            const subCount = noteFolders.filter((sf) => sf.parentId === f.id).length;
+            const noteCount = lmsNotes.filter((n) => n.folderId === f.id).length;
+            return (
+              <TouchableOpacity
+                key={f.id}
+                style={[AppStyles.card, styles.card]}
+                onPress={() => setCurrentFolderId(f.id)}
+              >
+                <View style={styles.folderIcon}>
+                  <Ionicons name="folder" size={24} color={AppColors.goldGradientEnd} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.title}>{f.name}</Text>
+                  <Text style={styles.meta}>
+                    {subCount > 0 ? `${subCount} Subfolders • ` : ''}
+                    {noteCount} PDFs
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={AppColors.primaryNavy} />
+              </TouchableOpacity>
+            );
+          })}
+
+          {combinedNotes.map((item) => (
             <TouchableOpacity
+              key={item.id}
               style={[AppStyles.card, styles.card]}
               onPress={() => navigation.navigate('ProtectedPdfViewer', { note: item })}
             >
@@ -120,13 +185,24 @@ export const NotesScreen: React.FC = () => {
                   {item.description}
                 </Text>
                 <Text style={styles.meta}>
-                  {item.fileSize || 'PDF'} • {item.pageCount} Pages • Protected View
+                  {item.fileSize || 'PDF'} • {item.pageCount} Pages • {item.languageCode.toUpperCase()} •{' '}
+                  {item.allowDownload ? 'Downloadable' : 'Preview Only'}
                 </Text>
               </View>
               <Ionicons name="eye-outline" size={22} color={AppColors.primaryNavy} />
             </TouchableOpacity>
+          ))}
+
+          {childFolders.length === 0 && combinedNotes.length === 0 && (
+            <View style={styles.center}>
+              <Ionicons name="document-text-outline" size={52} color={AppColors.textMuted} />
+              <Text style={styles.emptyTitle}>No Study Notes Available</Text>
+              <Text style={styles.emptySub}>
+                Protected PDF guides uploaded by Admin will appear here.
+              </Text>
+            </View>
           )}
-        />
+        </ScrollView>
       )}
     </View>
   );
@@ -134,27 +210,39 @@ export const NotesScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 36, gap: 10 },
-  emptyTitle: { fontSize: 17, fontWeight: '800', color: AppColors.primaryNavy },
+  emptyTitle: { fontSize: 17, fontWeight: '500', color: AppColors.primaryNavy },
   emptySub: { fontSize: 13, color: AppColors.textSecondary, textAlign: 'center' },
-  filterRow: {
+  breadcrumbBar: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
-    padding: 12,
-    backgroundColor: AppColors.surfaceWarmWhite,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: AppColors.surfaceWhite,
     borderBottomWidth: 1,
     borderBottomColor: AppColors.borderSubtle,
   },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 16,
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
     backgroundColor: AppColors.surfaceCream,
   },
-  chipActive: { backgroundColor: AppColors.primaryNavy },
-  chipText: { fontSize: 12, fontWeight: '800', color: AppColors.textSecondary },
-  chipTextActive: { color: AppColors.surfaceWhite },
+  backText: { fontSize: 12, fontWeight: '500', color: AppColors.primaryNavy },
+  breadcrumbActive: { fontSize: 13, fontWeight: '500', color: AppColors.secondaryMaroon },
   list: { padding: 16, gap: 12 },
   card: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  folderIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: AppColors.primaryNavy,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pdfIcon: {
     width: 46,
     height: 46,
@@ -163,7 +251,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: 15, fontWeight: '800', color: AppColors.primaryNavy },
+  title: { fontSize: 15, fontWeight: '500', color: AppColors.primaryNavy },
   desc: { fontSize: 12, color: AppColors.textSecondary, marginTop: 2 },
-  meta: { fontSize: 11, fontWeight: '700', color: AppColors.successGreen, marginTop: 4 },
+  meta: { fontSize: 11, fontWeight: '600', color: AppColors.successGreen, marginTop: 4 },
 });

@@ -230,6 +230,24 @@ export interface McqAttemptRecord {
   submittedAt: string;
 }
 
+export interface LiveTestFolder {
+  id: string;
+  name: string;
+  parentId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function liveTestFolderFromJson(json: Record<string, any>): LiveTestFolder {
+  return {
+    id: String(json.id ?? ''),
+    name: String(json.name ?? ''),
+    parentId: json.parent_id ?? json.parentId ?? null,
+    createdAt: json.created_at ? String(json.created_at) : new Date().toISOString(),
+    updatedAt: json.updated_at ? String(json.updated_at) : new Date().toISOString(),
+  };
+}
+
 export interface LmsLiveTest {
   id: string;
   title: string;
@@ -239,6 +257,8 @@ export interface LmsLiveTest {
   questionCount: number;
   answersReleased: boolean;
   attemptsCount: number;
+  folderId?: string | null;
+  mediumCode?: string;
   createdAt: string;
 }
 
@@ -252,6 +272,8 @@ export function lmsLiveTestFromJson(json: Record<string, any>): LmsLiveTest {
     questionCount: Number(json.question_count ?? 0),
     answersReleased: Boolean(json.answers_released ?? false),
     attemptsCount: Number(json.attempts_count ?? 0),
+    folderId: json.folder_id ?? json.folderId ?? null,
+    mediumCode: String(json.medium_code ?? json.mediumCode ?? 'en'),
     createdAt: json.created_at ? String(json.created_at) : new Date().toISOString(),
   };
 }
@@ -369,6 +391,8 @@ export interface PdfMaterial {
   allowDownload: boolean;
   isPreviewable: boolean;
   folderId?: string | null;
+  mediumCode?: string;
+  isPublished?: boolean;
   createdAt: string;
 }
 
@@ -387,6 +411,8 @@ export function pdfMaterialFromJson(json: Record<string, any>): PdfMaterial {
     allowDownload: Boolean(json.allow_download ?? false),
     isPreviewable: json.is_previewable !== false,
     folderId: json.folder_id ?? null,
+    mediumCode: String(json.medium_code ?? json.mediumCode ?? 'en'),
+    isPublished: json.is_published !== false,
     createdAt: json.created_at ? String(json.created_at) : new Date().toISOString(),
   };
 }

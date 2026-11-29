@@ -54,6 +54,6 @@ const styles = StyleSheet.create({
   card: { padding: 12, gap: 6 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   date: { fontSize: 11, color: AppColors.textMuted },
-  target: { fontSize: 14, fontWeight: '700', color: AppColors.primaryNavy },
+  target: { fontSize: 14, fontWeight: '500', color: AppColors.primaryNavy },
   admin: { fontSize: 12, color: AppColors.textSecondary },
 });

@@ -1,5 +1,13 @@
 import { StyleSheet } from 'react-native';
 
+export const AppFonts = {
+  regular: 'Inter_400Regular',
+  medium: 'Inter_500Medium',
+  semiBold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
+  extraBold: 'Inter_700Bold',
+} as const;
+
 export const AppColors = {
   // Official Brand Colors
   primaryNavy: '#0B2545',
@@ -72,9 +80,10 @@ export const AppStyles = StyleSheet.create({
   },
   primaryButtonText: {
     color: AppColors.surfaceWhite,
+    fontFamily: AppFonts.semiBold,
     fontSize: 15,
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    fontWeight: '600',
+    letterSpacing: 0.2,
   },
   navyButton: {
     backgroundColor: AppColors.primaryNavy,
@@ -97,8 +106,9 @@ export const AppStyles = StyleSheet.create({
   },
   outlinedButtonText: {
     color: AppColors.primaryNavy,
+    fontFamily: AppFonts.medium,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   input: {
     backgroundColor: AppColors.surfaceWhite,
@@ -107,6 +117,7 @@ export const AppStyles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 16,
     paddingVertical: 12,
+    fontFamily: AppFonts.regular,
     fontSize: 15,
     color: AppColors.textPrimary,
   },

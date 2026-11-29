@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: 15, fontWeight: '800', color: AppColors.primaryNavy },
+  title: { fontSize: 15, fontWeight: '600', color: AppColors.primaryNavy },
   date: { fontSize: 11, color: AppColors.textMuted },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: AppColors.secondaryMaroon },
   message: { fontSize: 13, color: AppColors.textSecondary, lineHeight: 19 },
@@ -119,5 +119,5 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 8,
   },
-  markAllText: { fontSize: 11, fontWeight: '700', color: AppColors.primaryNavy },
+  markAllText: { fontSize: 11, fontWeight: '500', color: AppColors.primaryNavy },
 });

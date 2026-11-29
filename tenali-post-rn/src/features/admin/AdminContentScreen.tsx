@@ -386,7 +386,7 @@ export const AdminContentScreen: React.FC = () => {
                   setExamModal(false);
                 }}
               >
-                <Text style={{ color: '#fff', fontWeight: '700' }}>Save</Text>
+                <Text style={{ color: '#fff', fontWeight: '500' }}>Save</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -446,7 +446,7 @@ export const AdminContentScreen: React.FC = () => {
                   setFolderModal(false);
                 }}
               >
-                <Text style={{ color: '#fff', fontWeight: '700' }}>Create Folder</Text>
+                <Text style={{ color: '#fff', fontWeight: '500' }}>Create Folder</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -545,14 +545,16 @@ export const AdminContentScreen: React.FC = () => {
                 <TouchableOpacity
                   style={AppStyles.primaryButton}
                   onPress={async () => {
-                    if (!vTitle.trim() || !vUrl.trim()) return;
+                    if (!vUrl.trim()) return;
                     const vidId = extractYouTubeVideoId(vUrl);
+                    const finalTitle =
+                      vTitle.trim() || (vidId ? `YouTube Lesson (${vidId})` : 'Video Lesson');
                     await saveVideo(
                       {
                         id: `vid-${Date.now()}`,
                         examId: vExamId,
                         folderId: vFolderId,
-                        title: vTitle.trim(),
+                        title: finalTitle,
                         description: 'Departmental video class',
                         videoUrl: vUrl.trim(),
                         thumbnailUrl: vidId ? getYouTubeThumbnailUrl(vidId) : null,
@@ -569,7 +571,7 @@ export const AdminContentScreen: React.FC = () => {
                     setVideoModal(false);
                   }}
                 >
-                  <Text style={{ color: '#fff', fontWeight: '700' }}>Save</Text>
+                  <Text style={{ color: '#fff', fontWeight: '500' }}>Save</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -748,7 +750,7 @@ export const AdminContentScreen: React.FC = () => {
                   disabled={impSelectedIds.size === 0}
                   onPress={handleConfirmImport}
                 >
-                  <Text style={{ color: '#fff', fontWeight: '700' }}>
+                  <Text style={{ color: '#fff', fontWeight: '500' }}>
                     Import ({impSelectedIds.size})
                   </Text>
                 </TouchableOpacity>
@@ -780,15 +782,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  code: { color: AppColors.goldGradientEnd, fontSize: 12, fontWeight: '800' },
-  title: { fontSize: 14, fontWeight: '800', color: AppColors.primaryNavy },
+  code: { color: AppColors.goldGradientEnd, fontSize: 12, fontWeight: '600' },
+  title: { fontSize: 14, fontWeight: '600', color: AppColors.primaryNavy },
   sub: { fontSize: 12, color: AppColors.textSecondary },
   empty: { textAlign: 'center', color: AppColors.textMuted, padding: 16, fontSize: 12 },
   filterHeader: {
     marginTop: 22,
     marginBottom: 8,
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
     color: AppColors.primaryNavy,
   },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -799,7 +801,7 @@ const styles = StyleSheet.create({
     backgroundColor: AppColors.surfaceCream,
   },
   chipActive: { backgroundColor: AppColors.primaryNavy },
-  chipText: { fontSize: 11, fontWeight: '800', color: AppColors.textSecondary },
+  chipText: { fontSize: 11, fontWeight: '600', color: AppColors.textSecondary },
   chipTextActive: { color: AppColors.surfaceWhite },
   videoHeaderRow: {
     flexDirection: 'row',
@@ -808,7 +810,7 @@ const styles = StyleSheet.create({
     marginTop: 22,
     marginBottom: 10,
   },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: AppColors.primaryNavy },
+  sectionTitle: { fontSize: 16, fontWeight: '600', color: AppColors.primaryNavy },
   headerActions: { flexDirection: 'row', gap: 8 },
   importBtn: {
     flexDirection: 'row',
@@ -833,13 +835,13 @@ const styles = StyleSheet.create({
     minWidth: 104,
     alignItems: 'center',
   },
-  actionBtnText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  actionBtnText: { color: '#fff', fontSize: 12, fontWeight: '600' },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 16 },
   modalScrollCenter: { flexGrow: 1, justifyContent: 'center' },
   modalCard: { backgroundColor: AppColors.surfaceWhite, borderRadius: 16, padding: 18, gap: 10 },
-  modalTitle: { fontSize: 17, fontWeight: '800', color: AppColors.primaryNavy },
-  fieldLabel: { fontSize: 12, fontWeight: '800', color: AppColors.textSecondary },
-  detectHint: { fontSize: 11, fontWeight: '700' },
+  modalTitle: { fontSize: 17, fontWeight: '600', color: AppColors.primaryNavy },
+  fieldLabel: { fontSize: 12, fontWeight: '600', color: AppColors.textSecondary },
+  detectHint: { fontSize: 11, fontWeight: '500' },
   langSwitch: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   bulkInput: { minHeight: 74, textAlignVertical: 'top' },
   warningText: { fontSize: 12, color: AppColors.secondaryMaroon, fontWeight: '600' },
@@ -852,7 +854,7 @@ const styles = StyleSheet.create({
     backgroundColor: AppColors.bgWarm,
   },
   previewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  toggleAllText: { fontSize: 12, fontWeight: '800', color: AppColors.secondaryMaroon },
+  toggleAllText: { fontSize: 12, fontWeight: '600', color: AppColors.secondaryMaroon },
   previewRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5 },
   previewTitle: { flex: 1, fontSize: 12, fontWeight: '600', color: AppColors.primaryNavy },
   modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 4 },

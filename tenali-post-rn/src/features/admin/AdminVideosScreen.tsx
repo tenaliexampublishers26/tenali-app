@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { AppColors, AppStyles } from '../../core/theme';
 import {
+  extractYouTubePlaylistId,
   extractYouTubeVideoId,
   fetchYouTubeVideoTitle,
   getYouTubeThumbnailUrl,
@@ -57,6 +58,7 @@ export const AdminVideosScreen: React.FC = () => {
   const [folderModal, setFolderModal] = useState(false);
   const [editingFolder, setEditingFolder] = useState<VideoFolder | null>(null);
   const [fExamId, setFExamId] = useState('mts');
+  const [fParentFolderId, setFParentFolderId] = useState<string | null>(null);
   const [fName, setFName] = useState('');
   const [fDesc, setFDesc] = useState('');
 
@@ -68,6 +70,7 @@ export const AdminVideosScreen: React.FC = () => {
   const [vTitle, setVTitle] = useState('');
   const [vDesc, setVDesc] = useState('');
   const [vUrl, setVUrl] = useState('');
+  const [vThumbUrl, setVThumbUrl] = useState('');
   const [vDuration, setVDuration] = useState('15:00');
   const [vLang, setVLang] = useState('te');
   const [vResolvingTitle, setVResolvingTitle] = useState(false);
@@ -148,6 +151,7 @@ export const AdminVideosScreen: React.FC = () => {
   );
 
   const detectedVideoId = useMemo(() => extractYouTubeVideoId(vUrl), [vUrl]);
+  const detectedPlaylistId = useMemo(() => extractYouTubePlaylistId(vUrl), [vUrl]);
 
   // Auto-resolve YouTube video title when pasting a YouTube URL and title is blank
   useEffect(() => {
@@ -181,9 +185,34 @@ export const AdminVideosScreen: React.FC = () => {
     ]);
   };
 
-  const openCreateFolder = () => {
+  const rootFolders = useMemo(
+    () => examFolders.filter((f) => !f.parentFolderId),
+    [examFolders]
+  );
+
+  const openedSubfolders = useMemo(() => {
+    if (!openedFolderId || openedFolderId === GENERAL_FOLDER_ID) return [];
+    return examFolders.filter((f) => f.parentFolderId === openedFolderId);
+  }, [examFolders, openedFolderId]);
+
+  const openedBreadcrumbTrail = useMemo(() => {
+    if (!openedFolder) return [];
+    const map = new Map(examFolders.map((f) => [f.id, f]));
+    const trail: VideoFolder[] = [];
+    const seen = new Set<string>();
+    let cursor: VideoFolder | null = openedFolder;
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      trail.unshift(cursor);
+      cursor = cursor.parentFolderId ? map.get(cursor.parentFolderId) ?? null : null;
+    }
+    return trail;
+  }, [openedFolder, examFolders]);
+
+  const openCreateFolder = (parentId: string | null = null) => {
     setEditingFolder(null);
     setFExamId(selectedExamId);
+    setFParentFolderId(parentId);
     setFName('');
     setFDesc('');
     setFolderModal(true);
@@ -192,6 +221,7 @@ export const AdminVideosScreen: React.FC = () => {
   const openEditFolder = (folder: VideoFolder) => {
     setEditingFolder(folder);
     setFExamId(folder.examId);
+    setFParentFolderId(folder.parentFolderId ?? null);
     setFName(folder.name);
     setFDesc(folder.description ?? '');
     setFolderModal(true);
@@ -206,6 +236,7 @@ export const AdminVideosScreen: React.FC = () => {
     setVTitle('');
     setVDesc('Departmental video class');
     setVUrl('');
+    setVThumbUrl('');
     setVDuration('15:00');
     setVLang('te');
     setVideoModal(true);
@@ -218,6 +249,7 @@ export const AdminVideosScreen: React.FC = () => {
     setVTitle(video.title);
     setVDesc(video.description);
     setVUrl(video.videoUrl);
+    setVThumbUrl(video.thumbnailUrl ?? '');
     setVDuration(video.duration || '15:00');
     setVLang(video.languageCode || 'te');
     setVideoModal(true);
@@ -242,6 +274,7 @@ export const AdminVideosScreen: React.FC = () => {
       {
         id: folderId,
         examId: fExamId,
+        parentFolderId: fParentFolderId,
         name: fName.trim(),
         description: fDesc.trim() || null,
         displayOrder:
@@ -257,38 +290,79 @@ export const AdminVideosScreen: React.FC = () => {
   };
 
   const handleSaveVideo = async () => {
-    if (!vUrl.trim()) return;
-    const vidId = extractYouTubeVideoId(vUrl);
-    const finalTitle = vTitle.trim() || (vidId ? `YouTube Lesson (${vidId})` : 'Video Lesson');
-    await saveVideo(
-      {
-        id: editingVideo?.id || `vid-${Date.now()}`,
-        examId: vExamId,
-        folderId: vFolderId,
-        chapterId: editingVideo?.chapterId ?? null,
-        title: finalTitle,
-        description: vDesc.trim() || 'Departmental video class',
-        videoUrl: vUrl.trim(),
-        thumbnailUrl: vidId ? getYouTubeThumbnailUrl(vidId) : editingVideo?.thumbnailUrl ?? null,
-        duration: vDuration.trim() || '15:00',
-        languageCode: vLang,
-        isFree: true,
-        displayOrder:
-          editingVideo?.displayOrder ?? videos.filter((v) => v.examId === vExamId).length + 1,
-      },
-      adminEmail
-    );
-    setSelectedExamId(vExamId);
-    setOpenedFolderId(vFolderId ?? GENERAL_FOLDER_ID);
-    setVideoModal(false);
+    if (!vUrl.trim()) {
+      Alert.alert('Missing URL', 'Please paste a YouTube video or playlist link.');
+      return;
+    }
+    try {
+      const vidId = extractYouTubeVideoId(vUrl);
+      const playlistId = !vidId ? extractYouTubePlaylistId(vUrl) : null;
+      const finalTitle =
+        vTitle.trim() ||
+        (vidId
+          ? `YouTube Lesson (${vidId})`
+          : playlistId
+            ? `Playlist (${playlistId})`
+            : 'Video Lesson');
+
+      let targetFolderId = vFolderId;
+      if (playlistId && !editingVideo) {
+        const playlistFolderId = `vfolder-pl-${Date.now()}`;
+        await saveVideoFolder(
+          {
+            id: playlistFolderId,
+            examId: vExamId,
+            parentFolderId: vFolderId,
+            name: finalTitle,
+            description: 'YouTube Playlist Folder',
+            displayOrder: videoFolders.filter((f) => f.examId === vExamId).length + 1,
+          },
+          adminEmail
+        );
+        targetFolderId = playlistFolderId;
+      }
+
+      await saveVideo(
+        {
+          id: editingVideo?.id || `vid-${Date.now()}`,
+          examId: vExamId,
+          folderId: targetFolderId,
+          chapterId: editingVideo?.chapterId ?? null,
+          title: finalTitle,
+          description: vDesc.trim() || 'Departmental video class',
+          videoUrl: vUrl.trim(),
+          thumbnailUrl:
+            vThumbUrl.trim() ||
+            (vidId ? getYouTubeThumbnailUrl(vidId) : editingVideo?.thumbnailUrl ?? null),
+          duration: vDuration.trim() || (playlistId ? 'Playlist' : '15:00'),
+          languageCode: vLang,
+          isFree: true,
+          displayOrder:
+            editingVideo?.displayOrder ?? videos.filter((v) => v.examId === vExamId).length + 1,
+        },
+        adminEmail
+      );
+      setSelectedExamId(vExamId);
+      setOpenedFolderId(targetFolderId ?? GENERAL_FOLDER_ID);
+      setVideoModal(false);
+    } catch (e: any) {
+      Alert.alert('Upload Failed', e?.message ?? String(e));
+    }
   };
 
   const handleFetchPlaylist = async () => {
     setImpWarning(null);
     setImpFetching(true);
     try {
-      const result = impPlaylistUrl.trim()
-        ? await importYouTubePlaylist(impPlaylistUrl.trim(), impApiKey.trim() || undefined)
+      const trimmedUrl = impPlaylistUrl.trim();
+      const hasPlaylistId = Boolean(extractYouTubePlaylistId(trimmedUrl));
+      const hasVideoId = Boolean(extractYouTubeVideoId(trimmedUrl));
+      const result = trimmedUrl
+        ? hasPlaylistId
+          ? await importYouTubePlaylist(trimmedUrl, impApiKey.trim() || undefined)
+          : hasVideoId
+            ? await parseBulkYouTubeLinks(trimmedUrl)
+            : await importYouTubePlaylist(trimmedUrl, impApiKey.trim() || undefined)
         : await parseBulkYouTubeLinks(impBulkLinks);
 
       if (result.items.length === 0) {
@@ -314,15 +388,19 @@ export const AdminVideosScreen: React.FC = () => {
     const chosen = impPreview.filter((i) => impSelectedIds.has(i.videoId));
     if (chosen.length === 0) return;
 
+    const isPlaylist = Boolean(impPlaylistUrl.trim());
     let targetFolderId = impFolderId;
-    if (!targetFolderId && impNewFolderName.trim()) {
-      const newFolderId = `vfolder-${Date.now()}`;
+    if (isPlaylist || impNewFolderName.trim()) {
+      const playlistFolderName =
+        impNewFolderName.trim() || `YouTube Playlist (${chosen.length} Videos)`;
+      const newFolderId = `vfolder-pl-${Date.now()}`;
       await saveVideoFolder(
         {
           id: newFolderId,
           examId: impExamId,
-          name: impNewFolderName.trim(),
-          description: 'Imported YouTube Topic Playlist',
+          parentFolderId: impFolderId ?? null,
+          name: playlistFolderName,
+          description: 'Imported YouTube Playlist Folder',
           displayOrder: foldersForImportModal.length + 1,
         },
         adminEmail
@@ -358,7 +436,7 @@ export const AdminVideosScreen: React.FC = () => {
 
   return (
     <View style={AppStyles.screenContainer}>
-      <TenaliTopAppBar title="Video & Folder Manager" showBack />
+      <TenaliTopAppBar title="Videos Management" showBack />
 
       <View style={styles.examBar}>
         {exams.map((ex) => {
@@ -383,14 +461,14 @@ export const AdminVideosScreen: React.FC = () => {
         /* LEVEL 1: TOPIC FOLDERS LIST */
         <ScrollView contentContainerStyle={styles.scroll}>
           <AdminSectionHeader
-            title={`Topic Folders (${examFolders.length})`}
-            subtitle="Create a folder or tap any folder to open and upload YouTube videos"
+            title={`Topic Folders (${rootFolders.length})`}
+            subtitle="Create a folder, nest subfolders inside it, and add YouTube videos or playlists"
             actionLabel="+ Create Folder"
-            onAction={openCreateFolder}
+            onAction={() => openCreateFolder(null)}
           />
 
           <View style={styles.quickActionBar}>
-            <TouchableOpacity style={styles.quickBtnPrimary} onPress={openCreateFolder}>
+            <TouchableOpacity style={styles.quickBtnPrimary} onPress={() => openCreateFolder(null)}>
               <Ionicons name="folder-open" size={16} color={AppColors.surfaceWhite} />
               <Text style={styles.actionBtnText}>Create Topic Folder</Text>
             </TouchableOpacity>
@@ -401,8 +479,9 @@ export const AdminVideosScreen: React.FC = () => {
           </View>
 
           <View style={{ gap: 10 }}>
-            {examFolders.map((folder) => {
+            {rootFolders.map((folder) => {
               const count = examVideos.filter((v) => v.folderId === folder.id).length;
+              const subCount = examFolders.filter((f) => f.parentFolderId === folder.id).length;
               return (
                 <TouchableOpacity
                   key={folder.id}
@@ -418,6 +497,7 @@ export const AdminVideosScreen: React.FC = () => {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.title}>{folder.name}</Text>
                     <Text style={styles.sub}>
+                      {subCount > 0 ? `${subCount} subfolder${subCount === 1 ? '' : 's'} • ` : ''}
                       {count} {count === 1 ? 'video' : 'videos'}
                       {folder.description ? ` • ${folder.description}` : ''}
                     </Text>
@@ -484,17 +564,55 @@ export const AdminVideosScreen: React.FC = () => {
             <TouchableOpacity
               style={styles.backPill}
               onPress={() => {
-                setOpenedFolderId(null);
+                setOpenedFolderId(openedFolder?.parentFolderId ?? null);
                 setSearchQuery('');
               }}
             >
               <Ionicons name="arrow-back" size={16} color={AppColors.primaryNavy} />
-              <Text style={styles.backPillText}>All Folders</Text>
+              <Text style={styles.backPillText}>Back</Text>
             </TouchableOpacity>
-            <Ionicons name="chevron-forward" size={16} color={AppColors.textMuted} />
-            <Text style={styles.openedFolderName} numberOfLines={1}>
-              {openedFolderTitle}
-            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ alignItems: 'center', gap: 6 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setOpenedFolderId(null);
+                  setSearchQuery('');
+                }}
+              >
+                <Text style={styles.backPillText}>Root</Text>
+              </TouchableOpacity>
+              {openedBreadcrumbTrail.length > 0 ? (
+                openedBreadcrumbTrail.map((crumb, idx) => (
+                  <React.Fragment key={crumb.id}>
+                    <Ionicons name="chevron-forward" size={14} color={AppColors.textMuted} />
+                    <TouchableOpacity
+                      disabled={idx === openedBreadcrumbTrail.length - 1}
+                      onPress={() => {
+                        setOpenedFolderId(crumb.id);
+                        setSearchQuery('');
+                      }}
+                    >
+                      <Text
+                        style={
+                          idx === openedBreadcrumbTrail.length - 1
+                            ? styles.openedFolderName
+                            : styles.backPillText
+                        }
+                        numberOfLines={1}
+                      >
+                        {crumb.name}
+                      </Text>
+                    </TouchableOpacity>
+                  </React.Fragment>
+                ))
+              ) : (
+                <>
+                  <Ionicons name="chevron-forward" size={14} color={AppColors.textMuted} />
+                  <Text style={styles.openedFolderName} numberOfLines={1}>
+                    {openedFolderTitle}
+                  </Text>
+                </>
+              )}
+            </ScrollView>
             {openedFolder && (
               <TouchableOpacity style={styles.iconBtn} onPress={() => openEditFolder(openedFolder)}>
                 <Ionicons name="pencil-outline" size={17} color={AppColors.primaryNavy} />
@@ -505,17 +623,71 @@ export const AdminVideosScreen: React.FC = () => {
           <View style={styles.folderActionBar}>
             <TouchableOpacity style={styles.uploadBtn} onPress={openAddVideoInCurrentFolder}>
               <Ionicons name="add-circle" size={16} color={AppColors.surfaceWhite} />
-              <Text style={styles.actionBtnText}>Upload YouTube URL</Text>
+              <Text style={styles.actionBtnText}>Upload YouTube / Playlist</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.quickBtnMaroon} onPress={openPlaylistImport}>
               <Ionicons name="logo-youtube" size={15} color={AppColors.surfaceWhite} />
               <Text style={styles.actionBtnText}>Import Playlist</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.outlineSmallBtn} onPress={openCreateFolder}>
-              <Ionicons name="folder-open-outline" size={15} color={AppColors.primaryNavy} />
-              <Text style={styles.outlineSmallBtnText}>+ Folder</Text>
-            </TouchableOpacity>
+            {openedFolderId !== GENERAL_FOLDER_ID && (
+              <TouchableOpacity
+                style={styles.outlineSmallBtn}
+                onPress={() => openCreateFolder(openedFolder?.id ?? null)}
+              >
+                <Ionicons name="folder-open-outline" size={15} color={AppColors.primaryNavy} />
+                <Text style={styles.outlineSmallBtnText}>+ Subfolder</Text>
+              </TouchableOpacity>
+            )}
           </View>
+
+          {openedSubfolders.length > 0 && (
+            <View style={{ gap: 8, marginBottom: 8 }}>
+              <Text style={styles.sectionTitle}>
+                Subfolders in "{openedFolderTitle}" ({openedSubfolders.length})
+              </Text>
+              {openedSubfolders.map((sub) => {
+                const subVideoCount = examVideos.filter((v) => v.folderId === sub.id).length;
+                const nestedCount = examFolders.filter((f) => f.parentFolderId === sub.id).length;
+                return (
+                  <TouchableOpacity
+                    key={sub.id}
+                    style={[AppStyles.card, styles.folderRow]}
+                    onPress={() => {
+                      setOpenedFolderId(sub.id);
+                      setSearchQuery('');
+                    }}
+                  >
+                    <View style={styles.folderIcon}>
+                      <Ionicons name="folder" size={22} color={AppColors.goldGradientEnd} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.title}>{sub.name}</Text>
+                      <Text style={styles.sub}>
+                        {nestedCount > 0 ? `${nestedCount} subfolder${nestedCount === 1 ? '' : 's'} • ` : ''}
+                        {subVideoCount} {subVideoCount === 1 ? 'video' : 'videos'}
+                      </Text>
+                    </View>
+                    <TouchableOpacity style={styles.iconBtn} onPress={() => openEditFolder(sub)}>
+                      <Ionicons name="pencil-outline" size={18} color={AppColors.primaryNavy} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.iconBtn}
+                      onPress={() =>
+                        confirmAction(
+                          'Delete Subfolder?',
+                          `Delete "${sub.name}" and any nested subfolders?`,
+                          () => deleteVideoFolder(sub.id, adminEmail)
+                        )
+                      }
+                    >
+                      <Ionicons name="trash-outline" size={18} color={AppColors.errorRed} />
+                    </TouchableOpacity>
+                    <Ionicons name="chevron-forward" size={18} color={AppColors.textMuted} />
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
 
           <View style={styles.searchWrap}>
             <Ionicons name="search" size={16} color={AppColors.textMuted} />
@@ -634,6 +806,30 @@ export const AdminVideosScreen: React.FC = () => {
                 </TouchableOpacity>
               ))}
             </View>
+            <Text style={styles.fieldLabel}>Parent Folder (Optional — for Nested Folders)</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              <TouchableOpacity
+                style={[styles.chip, !fParentFolderId && styles.chipActive]}
+                onPress={() => setFParentFolderId(null)}
+              >
+                <Text style={[styles.chipText, !fParentFolderId && styles.chipTextActive]}>
+                  Root Level
+                </Text>
+              </TouchableOpacity>
+              {videoFolders
+                .filter((f) => f.examId === fExamId && f.id !== editingFolder?.id)
+                .map((f) => (
+                  <TouchableOpacity
+                    key={f.id}
+                    style={[styles.chip, fParentFolderId === f.id && styles.chipActive]}
+                    onPress={() => setFParentFolderId(f.id)}
+                  >
+                    <Text style={[styles.chipText, fParentFolderId === f.id && styles.chipTextActive]}>
+                      {f.name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+            </ScrollView>
             <TextInput
               style={AppStyles.input}
               placeholder="Folder Name (e.g. PO Guide Part I)"
@@ -651,7 +847,7 @@ export const AdminVideosScreen: React.FC = () => {
                 <Text style={AppStyles.outlinedButtonText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={AppStyles.navyButton} onPress={handleSaveFolder}>
-                <Text style={{ color: '#fff', fontWeight: '700' }}>
+                <Text style={{ color: '#fff', fontWeight: '500' }}>
                   {editingFolder ? 'Save & Open' : 'Create & Open'}
                 </Text>
               </TouchableOpacity>
@@ -712,7 +908,7 @@ export const AdminVideosScreen: React.FC = () => {
 
               <TextInput
                 style={AppStyles.input}
-                placeholder="Paste YouTube URL (watch, youtu.be, shorts, live)"
+                placeholder="Paste YouTube Video or Playlist URL"
                 value={vUrl}
                 onChangeText={setVUrl}
                 autoCapitalize="none"
@@ -721,14 +917,39 @@ export const AdminVideosScreen: React.FC = () => {
                 <Text
                   style={[
                     styles.detectHint,
-                    { color: detectedVideoId ? AppColors.successGreen : AppColors.errorRed },
+                    {
+                      color:
+                        detectedVideoId || detectedPlaylistId
+                          ? AppColors.successGreen
+                          : AppColors.errorRed,
+                    },
                   ]}
                 >
                   {detectedVideoId
-                    ? `Detected YouTube ID: ${detectedVideoId}${vResolvingTitle ? ' • Fetching title...' : ' • Plays in-app'}`
-                    : 'Not a recognized YouTube ID/URL (will load as direct video URL)'}
+                    ? `Detected Video ID: ${detectedVideoId}`
+                    : detectedPlaylistId
+                      ? `Detected Playlist (${detectedPlaylistId}) — will create a Playlist Folder`
+                      : 'Invalid YouTube URL'}
                 </Text>
               )}
+              {(vThumbUrl.trim() || detectedVideoId) && (
+                <View style={styles.thumbPreviewBox}>
+                  <Image
+                    source={{
+                      uri: vThumbUrl.trim() || getYouTubeThumbnailUrl(detectedVideoId!),
+                    }}
+                    style={styles.thumbPreviewImg}
+                  />
+                  <Text style={styles.thumbPreviewLabel}>Thumbnail Preview</Text>
+                </View>
+              )}
+              <TextInput
+                style={AppStyles.input}
+                placeholder="Custom Thumbnail URL (optional)"
+                value={vThumbUrl}
+                onChangeText={setVThumbUrl}
+                autoCapitalize="none"
+              />
 
               <TextInput
                 style={AppStyles.input}
@@ -770,7 +991,7 @@ export const AdminVideosScreen: React.FC = () => {
                   <Text style={AppStyles.outlinedButtonText}>Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={AppStyles.primaryButton} onPress={handleSaveVideo}>
-                  <Text style={{ color: '#fff', fontWeight: '700' }}>
+                  <Text style={{ color: '#fff', fontWeight: '500' }}>
                     {editingVideo ? 'Update Video' : 'Save Video'}
                   </Text>
                 </TouchableOpacity>
@@ -828,14 +1049,12 @@ export const AdminVideosScreen: React.FC = () => {
                 ))}
               </View>
 
-              {impFolderId === null && (
-                <TextInput
-                  style={AppStyles.input}
-                  placeholder="New Topic Folder Name (optional, else General)"
-                  value={impNewFolderName}
-                  onChangeText={setImpNewFolderName}
-                />
-              )}
+              <TextInput
+                style={AppStyles.input}
+                placeholder="Playlist Folder Name (created inside selected folder or Root)"
+                value={impNewFolderName}
+                onChangeText={setImpNewFolderName}
+              />
 
               <TextInput
                 style={AppStyles.input}
@@ -930,6 +1149,10 @@ export const AdminVideosScreen: React.FC = () => {
                             size={20}
                             color={checked ? AppColors.secondaryMaroon : AppColors.textMuted}
                           />
+                          <Image
+                            source={{ uri: item.thumbnailUrl }}
+                            style={styles.previewThumb}
+                          />
                           <Text style={styles.previewTitle} numberOfLines={2}>
                             {idx + 1}. {item.title}
                           </Text>
@@ -955,7 +1178,7 @@ export const AdminVideosScreen: React.FC = () => {
                   disabled={impSelectedIds.size === 0}
                   onPress={handleConfirmImport}
                 >
-                  <Text style={{ color: '#fff', fontWeight: '700' }}>
+                  <Text style={{ color: '#fff', fontWeight: '500' }}>
                     Import ({impSelectedIds.size})
                   </Text>
                 </TouchableOpacity>
@@ -1020,8 +1243,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: AppColors.surfaceCream,
   },
-  backPillText: { fontSize: 12, fontWeight: '800', color: AppColors.primaryNavy },
-  openedFolderName: { flex: 1, fontSize: 15, fontWeight: '800', color: AppColors.secondaryMaroon },
+  backPillText: { fontSize: 12, fontWeight: '600', color: AppColors.primaryNavy },
+  openedFolderName: { flex: 1, fontSize: 15, fontWeight: '600', color: AppColors.secondaryMaroon },
   folderActionBar: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1051,7 +1274,7 @@ const styles = StyleSheet.create({
     borderColor: AppColors.primaryNavy,
     backgroundColor: AppColors.surfaceWhite,
   },
-  outlineSmallBtnText: { fontSize: 12, fontWeight: '800', color: AppColors.primaryNavy },
+  outlineSmallBtnText: { fontSize: 12, fontWeight: '600', color: AppColors.primaryNavy },
   folderRow: { padding: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   folderIcon: {
     width: 44,
@@ -1081,13 +1304,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   iconBtn: { padding: 6 },
-  lessonIndex: { fontSize: 10, fontWeight: '800', color: AppColors.secondaryMaroon },
-  title: { fontSize: 14, fontWeight: '800', color: AppColors.primaryNavy },
+  lessonIndex: { fontSize: 10, fontWeight: '600', color: AppColors.secondaryMaroon },
+  title: { fontSize: 14, fontWeight: '600', color: AppColors.primaryNavy },
   sub: { fontSize: 12, color: AppColors.textSecondary, marginTop: 2 },
   emptyCard: { padding: 26, alignItems: 'center', gap: 8 },
-  emptyTitle: { fontSize: 15, fontWeight: '800', color: AppColors.primaryNavy, textAlign: 'center' },
+  emptyTitle: { fontSize: 15, fontWeight: '600', color: AppColors.primaryNavy, textAlign: 'center' },
   empty: { textAlign: 'center', color: AppColors.textMuted, fontSize: 12, lineHeight: 18 },
-  sectionTitle: { fontSize: 15, fontWeight: '800', color: AppColors.primaryNavy },
+  sectionTitle: { fontSize: 15, fontWeight: '600', color: AppColors.primaryNavy },
   fetchBtn: {
     backgroundColor: AppColors.primaryNavy,
     paddingHorizontal: 14,
@@ -1096,7 +1319,7 @@ const styles = StyleSheet.create({
     minWidth: 104,
     alignItems: 'center',
   },
-  actionBtnText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  actionBtnText: { color: '#fff', fontSize: 12, fontWeight: '600' },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1118,14 +1341,14 @@ const styles = StyleSheet.create({
     backgroundColor: AppColors.surfaceCream,
   },
   chipActive: { backgroundColor: AppColors.primaryNavy },
-  chipText: { fontSize: 11, fontWeight: '800', color: AppColors.textSecondary },
+  chipText: { fontSize: 11, fontWeight: '600', color: AppColors.textSecondary },
   chipTextActive: { color: AppColors.surfaceWhite },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 16 },
   modalScrollCenter: { flexGrow: 1, justifyContent: 'center' },
   modalCard: { backgroundColor: AppColors.surfaceWhite, borderRadius: 16, padding: 18, gap: 10 },
-  modalTitle: { fontSize: 17, fontWeight: '800', color: AppColors.primaryNavy },
-  fieldLabel: { fontSize: 12, fontWeight: '800', color: AppColors.textSecondary },
-  detectHint: { fontSize: 11, fontWeight: '700' },
+  modalTitle: { fontSize: 17, fontWeight: '600', color: AppColors.primaryNavy },
+  fieldLabel: { fontSize: 12, fontWeight: '600', color: AppColors.textSecondary },
+  detectHint: { fontSize: 11, fontWeight: '500' },
   langSwitch: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   bulkInput: { minHeight: 74, textAlignVertical: 'top' },
   warningText: { fontSize: 12, color: AppColors.secondaryMaroon, fontWeight: '600' },
@@ -1138,8 +1361,21 @@ const styles = StyleSheet.create({
     backgroundColor: AppColors.bgWarm,
   },
   previewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  toggleAllText: { fontSize: 12, fontWeight: '800', color: AppColors.secondaryMaroon },
+  toggleAllText: { fontSize: 12, fontWeight: '600', color: AppColors.secondaryMaroon },
   previewRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5 },
+  previewThumb: { width: 56, height: 36, borderRadius: 6, backgroundColor: AppColors.primaryNavy },
   previewTitle: { flex: 1, fontSize: 12, fontWeight: '600', color: AppColors.primaryNavy },
+  thumbPreviewBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: AppColors.surfaceCream,
+    borderWidth: 1,
+    borderColor: AppColors.borderSubtle,
+  },
+  thumbPreviewImg: { width: 88, height: 52, borderRadius: 8, backgroundColor: AppColors.primaryNavy },
+  thumbPreviewLabel: { fontSize: 12, fontWeight: '500', color: AppColors.primaryNavy },
   modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 4 },
 });

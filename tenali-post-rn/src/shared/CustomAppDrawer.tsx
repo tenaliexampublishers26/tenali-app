@@ -195,13 +195,13 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: '600',
     color: AppColors.primaryNavy,
   },
   name: {
     color: AppColors.surfaceWhite,
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '500',
   },
   email: {
     color: '#CBD5E1',
@@ -221,7 +221,7 @@ const styles = StyleSheet.create({
   roleText: {
     color: AppColors.goldGradientEnd,
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '500',
     letterSpacing: 0.6,
   },
   menuList: {
@@ -245,7 +245,7 @@ const styles = StyleSheet.create({
   },
   menuLabelHighlight: {
     color: AppColors.secondaryMaroon,
-    fontWeight: '700',
+    fontWeight: '500',
   },
   divider: {
     height: 1,
@@ -255,7 +255,7 @@ const styles = StyleSheet.create({
   },
   sectionLabel: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '600',
     color: AppColors.textMuted,
     paddingHorizontal: 18,
     paddingVertical: 6,
@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
   },
   logoutText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '500',
     color: AppColors.secondaryMaroon,
   },
   versionText: {

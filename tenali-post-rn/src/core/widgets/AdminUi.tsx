@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: '600',
     color: AppColors.primaryNavy,
   },
   statTitle: {
@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '600',
     color: AppColors.primaryNavy,
   },
   sectionSubtitle: {
@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   actionText: {
     color: AppColors.surfaceWhite,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '500',
   },
   badge: {
     alignSelf: 'flex-start',
@@ -124,6 +124,6 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '500',
   },
 });

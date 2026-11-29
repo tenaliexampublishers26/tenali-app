@@ -143,26 +143,26 @@ export const AdminDashboardScreen: React.FC = () => {
         <View style={{ gap: 10 }}>
           <AdminMenuRow
             icon="layers-outline"
-            title="MCQ Bank & Bulk Importer"
-            subtitle="Topics, chapters, CSV/JSON/Excel import"
+            title="MCQs Management"
+            subtitle="Nested folders, chapters, mediums & JSON import"
             onPress={() => navigation.navigate('AdminMcq')}
           />
           <AdminMenuRow
             icon="timer-outline"
-            title="Live Tests & Merit Exports"
-            subtitle="Create tests, release answers, export Excel/PDF"
+            title="Live Test Management"
+            subtitle="Folders, create tests, JSON MCQs & merit exports"
             onPress={() => navigation.navigate('AdminLiveTests')}
           />
           <AdminMenuRow
             icon="folder-open-outline"
-            title="Study Notes & Protected PDFs"
-            subtitle="Organize folders and upload PDF materials"
+            title="Notes Management"
+            subtitle="Nested folders & upload protected PDFs"
             onPress={() => navigation.navigate('AdminNotes')}
           />
           <AdminMenuRow
             icon="videocam-outline"
-            title="Video Lessons & Topic Folders"
-            subtitle="Create topic folders, add YouTube links & import playlists"
+            title="Videos Management"
+            subtitle="Nested folders, YouTube links & playlist folders"
             onPress={() => navigation.navigate('AdminVideos')}
           />
           <AdminMenuRow
@@ -221,13 +221,13 @@ const AdminMenuRow: React.FC<{
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 10 },
-  deniedTitle: { fontSize: 18, fontWeight: '800', color: AppColors.errorRed },
+  deniedTitle: { fontSize: 18, fontWeight: '600', color: AppColors.errorRed },
   deniedSub: { fontSize: 13, color: AppColors.textSecondary, textAlign: 'center' },
   scroll: { padding: 16, paddingBottom: 40 },
   statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   toggleCard: { padding: 14, gap: 10 },
   toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  toggleTitle: { fontSize: 14, fontWeight: '700', color: AppColors.primaryNavy },
+  toggleTitle: { fontSize: 14, fontWeight: '500', color: AppColors.primaryNavy },
   toggleSub: { fontSize: 12, color: AppColors.textSecondary },
   divider: { height: 1, backgroundColor: AppColors.borderSubtle },
   menuRow: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -239,6 +239,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  menuTitle: { fontSize: 14, fontWeight: '800', color: AppColors.primaryNavy },
+  menuTitle: { fontSize: 14, fontWeight: '600', color: AppColors.primaryNavy },
   menuSub: { fontSize: 12, color: AppColors.textSecondary, marginTop: 2 },
 });

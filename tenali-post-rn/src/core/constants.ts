@@ -74,7 +74,7 @@ export const AppConstants = {
     process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
     'sb_publishable_KY5GqZ_BF7glQXNvg53RvQ_wVt_pSe_',
 
-  // Example Student & Admin Login Credentials for instant app access
+  // Student & Admin Login Credentials for quick access
   exampleLoginEmail: 'student@example.com',
   exampleLoginPassword: 'Password@123',
   exampleAdminEmail: 'tenaliexampublishers26@gmail.com',

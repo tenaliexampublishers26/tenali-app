@@ -84,7 +84,7 @@ const styles = StyleSheet.create({
   list: { padding: 14, gap: 12 },
   card: { padding: 14, gap: 10 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
-  name: { fontSize: 15, fontWeight: '800', color: AppColors.primaryNavy },
+  name: { fontSize: 15, fontWeight: '600', color: AppColors.primaryNavy },
   email: { fontSize: 12, color: AppColors.textSecondary },
   meta: { fontSize: 11, color: AppColors.textMuted, marginTop: 3 },
   footer: {
@@ -95,12 +95,12 @@ const styles = StyleSheet.create({
     borderTopColor: AppColors.borderSubtle,
     paddingTop: 8,
   },
-  perf: { fontSize: 12, fontWeight: '700', color: AppColors.primaryNavy },
+  perf: { fontSize: 12, fontWeight: '500', color: AppColors.primaryNavy },
   toggleBtn: {
     backgroundColor: AppColors.surfaceCream,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
   },
-  toggleText: { fontSize: 12, fontWeight: '700', color: AppColors.secondaryMaroon },
+  toggleText: { fontSize: 12, fontWeight: '500', color: AppColors.secondaryMaroon },
 });

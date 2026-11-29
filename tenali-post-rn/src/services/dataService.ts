@@ -15,12 +15,36 @@ import {
   VideoLesson,
   videoLessonFromJson,
 } from '../models';
+import { DataSync } from '../core/utils/dataSync';
 import { AdminService } from './adminService';
 import { AuthService } from './authService';
 import { LmsAdminService } from './lmsAdminService';
 import { SupabaseService } from './supabaseService';
 
+function mergeById<T extends { id: string }>(...lists: T[][]): T[] {
+  const seen = new Set<string>();
+  const merged: T[] = [];
+  for (const list of lists) {
+    for (const item of list) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+  }
+  return merged;
+}
+
 class DataServiceClass {
+  constructor() {
+    DataSync.registerExternalRefresh(async () => {
+      await Promise.all([
+        AdminService.reloadFromStorage(),
+        LmsAdminService.reloadFromStorage(),
+      ]);
+    });
+  }
+
   private get _useRemoteSupabase(): boolean {
     return (
       SupabaseService.isInitialized &&
@@ -30,6 +54,7 @@ class DataServiceClass {
   }
 
   async getExams(): Promise<Exam[]> {
+    let remoteExams: Exam[] = [];
     if (this._useRemoteSupabase && SupabaseService.client) {
       try {
         const { data, error } = await SupabaseService.client
@@ -37,7 +62,7 @@ class DataServiceClass {
           .select()
           .order('created_at');
         if (!error && Array.isArray(data)) {
-          return data.map(examFromJson);
+          remoteExams = data.map(examFromJson);
         }
       } catch (e) {
         console.warn('[DataService] Exams query notice:', e);
@@ -49,8 +74,9 @@ class DataServiceClass {
       LmsAdminService.getTopics(true),
     ]);
 
+    const localExams = mergeById(adminExams, remoteExams);
     const topicAsExams: Exam[] = lmsTopics
-      .filter((t) => !adminExams.some((e) => e.id === t.id))
+      .filter((t) => !t.parentId && !localExams.some((e) => e.id === t.id))
       .map((t) => ({
         id: t.id,
         title: t.name,
@@ -61,10 +87,11 @@ class DataServiceClass {
         iconName: 'school',
       }));
 
-    return [...adminExams, ...topicAsExams];
+    return mergeById(localExams, topicAsExams);
   }
 
   async getChapters(examId: string): Promise<Chapter[]> {
+    let remoteChapters: Chapter[] = [];
     if (this._useRemoteSupabase && SupabaseService.client) {
       try {
         const { data, error } = await SupabaseService.client
@@ -73,7 +100,7 @@ class DataServiceClass {
           .eq('exam_id', examId)
           .order('chapter_number');
         if (!error && Array.isArray(data)) {
-          return data.map(chapterFromJson);
+          remoteChapters = data.map(chapterFromJson);
         }
       } catch (e) {
         console.warn('[DataService] Chapters query notice:', e);
@@ -95,13 +122,14 @@ class DataServiceClass {
       supportedLanguages: ['en', 'te', 'hi'],
     }));
 
-    return [...adminChapters, ...mappedLmsChapters];
+    return mergeById(mappedLmsChapters, adminChapters, remoteChapters);
   }
 
   async getPracticeQuestions(
     chapterId: string,
     languageCode: string
   ): Promise<Question[]> {
+    let remoteQuestions: Question[] = [];
     if (this._useRemoteSupabase && SupabaseService.client) {
       try {
         const { data, error } = await SupabaseService.client
@@ -111,7 +139,7 @@ class DataServiceClass {
           .eq('language_code', languageCode)
           .order('question_number');
         if (!error && Array.isArray(data)) {
-          return data.map(questionFromJson);
+          remoteQuestions = data.map(questionFromJson);
         }
       } catch (e) {
         console.warn('[DataService] Questions query notice:', e);
@@ -141,10 +169,11 @@ class DataServiceClass {
       isPublished: true,
     }));
 
-    return [...adminQuestions, ...mappedLms];
+    return mergeById(mappedLms, adminQuestions, remoteQuestions);
   }
 
   async getLiveTests(): Promise<LiveTest[]> {
+    let remoteTests: LiveTest[] = [];
     if (this._useRemoteSupabase && SupabaseService.client) {
       try {
         const { data, error } = await SupabaseService.client
@@ -153,7 +182,7 @@ class DataServiceClass {
           .eq('is_published', true)
           .order('start_time', { ascending: false });
         if (!error && Array.isArray(data)) {
-          return data.map(liveTestFromJson);
+          remoteTests = data.map(liveTestFromJson);
         }
       } catch (e) {
         console.warn('[DataService] LiveTests query notice:', e);
@@ -187,7 +216,11 @@ class DataServiceClass {
         };
       });
 
-    return [...publishedLmsTests, ...adminTests.filter((t) => t.isPublished)];
+    return mergeById(
+      publishedLmsTests,
+      adminTests.filter((t) => t.isPublished),
+      remoteTests
+    );
   }
 
   async getLiveTestQuestions(testId: string): Promise<Question[]> {
@@ -253,6 +286,7 @@ class DataServiceClass {
     const totalMarks = sourceQs.length * 1.0;
     const percentage = totalMarks > 0 ? (marks / totalMarks) * 100 : 0.0;
 
+    const currentUser = AuthService.currentUser;
     const submission: LiveTestSubmission = {
       id: `sub-${Date.now()}`,
       testId: params.testId,
@@ -268,6 +302,25 @@ class DataServiceClass {
       answers: params.answers,
       submittedAt: new Date().toISOString(),
     };
+
+    await LmsAdminService.recordLiveTestSubmission({
+      id: submission.id,
+      testId: submission.testId,
+      userId: currentUser?.id ?? null,
+      studentName: submission.studentName,
+      phoneNumber: submission.phoneNumber,
+      location: currentUser?.location || currentUser?.postalCircle || 'India',
+      email: currentUser?.email || '',
+      totalQuestions: sourceQs.length,
+      attemptedCount: correct + wrong,
+      correctCount: correct,
+      wrongCount: wrong,
+      marksObtained: marks,
+      percentage,
+      answers: params.answers,
+      submittedAt: submission.submittedAt,
+      rank: 1,
+    });
 
     if (this._useRemoteSupabase && SupabaseService.client) {
       try {
@@ -294,44 +347,59 @@ class DataServiceClass {
     return submission;
   }
 
-  async getVideoFolders(examId: string): Promise<VideoFolder[]> {
+  async getVideoFolders(examId?: string): Promise<VideoFolder[]> {
+    await AdminService.reloadFromStorage();
+    let remoteFolders: VideoFolder[] = [];
+    const filterExam = examId && examId !== 'all' ? examId : undefined;
     if (this._useRemoteSupabase && SupabaseService.client) {
       try {
-        const { data, error } = await SupabaseService.client
+        let query = SupabaseService.client
           .from('video_folders')
           .select()
-          .eq('exam_id', examId)
           .order('display_order', { ascending: true });
+        if (filterExam) query = query.eq('exam_id', filterExam);
+        const { data, error } = await query;
         if (!error && Array.isArray(data)) {
-          return data.map(videoFolderFromJson);
+          remoteFolders = data.map(videoFolderFromJson);
         }
       } catch (e) {
         console.warn('[DataService] Video folders query notice:', e);
       }
     }
-    return AdminService.getVideoFolders(examId);
+    const localFolders = await AdminService.getVideoFolders(filterExam);
+    return mergeById(localFolders, remoteFolders).sort(
+      (a, b) => a.displayOrder - b.displayOrder
+    );
   }
 
-  async getVideos(examId: string): Promise<VideoLesson[]> {
+  async getVideos(examId?: string): Promise<VideoLesson[]> {
+    await AdminService.reloadFromStorage();
+    let remoteVideos: VideoLesson[] = [];
+    const filterExam = examId && examId !== 'all' ? examId : undefined;
     if (this._useRemoteSupabase && SupabaseService.client) {
       try {
-        const { data, error } = await SupabaseService.client
+        let query = SupabaseService.client
           .from('videos')
           .select()
-          .eq('exam_id', examId)
           .eq('is_published', true)
           .order('display_order', { ascending: true });
+        if (filterExam) query = query.eq('exam_id', filterExam);
+        const { data, error } = await query;
         if (!error && Array.isArray(data)) {
-          return data.map(videoLessonFromJson);
+          remoteVideos = data.map(videoLessonFromJson);
         }
       } catch (e) {
         console.warn('[DataService] Videos query notice:', e);
       }
     }
-    return AdminService.getVideos(examId);
+    const localVideos = await AdminService.getVideos(filterExam);
+    return mergeById(localVideos, remoteVideos).sort(
+      (a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0)
+    );
   }
 
   async getNotes(examId: string): Promise<StudyNote[]> {
+    let remoteNotes: StudyNote[] = [];
     if (this._useRemoteSupabase && SupabaseService.client) {
       try {
         const { data, error } = await SupabaseService.client
@@ -339,13 +407,14 @@ class DataServiceClass {
           .select()
           .eq('exam_id', examId);
         if (!error && Array.isArray(data)) {
-          return data.map(studyNoteFromJson);
+          remoteNotes = data.map(studyNoteFromJson);
         }
       } catch (e) {
         console.warn('[DataService] Notes query notice:', e);
       }
     }
-    return AdminService.getNotes(examId);
+    const localNotes = await AdminService.getNotes(examId);
+    return mergeById(localNotes, remoteNotes);
   }
 }
 
