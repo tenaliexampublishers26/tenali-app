@@ -37,7 +37,16 @@ import {
 import { AuthService } from './authService';
 import { SupabaseService } from './supabaseService';
 
-const uid = () => `id-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+const uid = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+};
 const LMS_STORE_STORAGE_KEY = 'tenali_post_lms_store_v1';
 
 class LmsAdminServiceClass {
@@ -69,6 +78,63 @@ class LmsAdminServiceClass {
   private get _hasLiveAuthSession(): boolean {
     const c = SupabaseService.client;
     return c !== null && !AuthService.isLocalSession;
+  }
+
+  private _mergeById<T extends { id: string }>(local: T[], remote: T[]): T[] {
+    if (remote.length === 0) return [...local];
+    const remoteMap = new Map<string, T>();
+    for (const r of remote) remoteMap.set(r.id, r);
+    const merged: T[] = remote.slice();
+    for (const l of local) {
+      if (!remoteMap.has(l.id)) {
+        merged.push(l);
+      }
+    }
+    return merged;
+  }
+
+  private async _syncFetch(table: string, orderCol?: string): Promise<any[] | null> {
+    if (!this._hasLiveAuthSession || !SupabaseService.client) return null;
+    try {
+      let q: any = SupabaseService.client.from(table).select();
+      if (orderCol) q = q.order(orderCol);
+      const { data, error } = await q;
+      if (!error && Array.isArray(data)) return data;
+    } catch {
+      // ignore missing table or network issues
+    }
+    return null;
+  }
+
+  private async _syncUpsert(
+    table: string,
+    rows: Record<string, any> | Record<string, any>[]
+  ): Promise<void> {
+    if (!this._hasLiveAuthSession || !SupabaseService.client) return;
+    if (Array.isArray(rows) && rows.length === 0) return;
+    try {
+      await SupabaseService.client.from(table).upsert(rows);
+    } catch {
+      // ignore missing table or RLS notice
+    }
+  }
+
+  private async _syncDelete(table: string, column: string, value: string): Promise<void> {
+    if (!this._hasLiveAuthSession || !SupabaseService.client) return;
+    try {
+      await SupabaseService.client.from(table).delete().eq(column, value);
+    } catch {
+      // ignore
+    }
+  }
+
+  private async _syncDeleteIn(table: string, column: string, values: string[]): Promise<void> {
+    if (!this._hasLiveAuthSession || !SupabaseService.client || values.length === 0) return;
+    try {
+      await SupabaseService.client.from(table).delete().in(column, values);
+    } catch {
+      // ignore
+    }
   }
 
   private _seedInitialLocalData() {
@@ -276,19 +342,29 @@ class LmsAdminServiceClass {
   // 2. MCQ Hierarchy
   async getTopics(publishedOnly = false): Promise<McqTopic[]> {
     await this.hydrate();
-    if (this._hasLiveAuthSession && SupabaseService.client) {
-      try {
-        let q = SupabaseService.client.from('mcq_topics').select().order('display_order');
-        if (publishedOnly) q = q.eq('is_published', true);
-        const { data, error } = await q;
-        if (!error && Array.isArray(data)) {
-          this._topics = data.map(mcqTopicFromJson);
-          await this._persist();
-        }
-      } catch {
-        // fallback
-      }
+    const [remoteTopics, remoteChapters, remoteQuestions] = await Promise.all([
+      this._syncFetch('mcq_topics', 'display_order'),
+      this._syncFetch('mcq_chapters', 'display_order'),
+      this._syncFetch('mcq_questions', 'display_order'),
+    ]);
+    let changed = false;
+    if (remoteTopics && remoteTopics.length > 0) {
+      this._topics = this._mergeById(this._topics, remoteTopics.map(mcqTopicFromJson));
+      changed = true;
     }
+    if (remoteChapters && remoteChapters.length > 0) {
+      this._chapters = this._mergeById(this._chapters, remoteChapters.map(mcqChapterFromJson));
+      changed = true;
+    }
+    if (remoteQuestions && remoteQuestions.length > 0) {
+      this._mcqQuestions = this._mergeById(
+        this._mcqQuestions,
+        remoteQuestions.map(lmsMcqQuestionFromJson)
+      );
+      changed = true;
+    }
+    if (changed) await this._persist();
+
     return this._topics
       .filter((t) => !publishedOnly || t.isPublished)
       .map((t) => {
@@ -323,6 +399,18 @@ class LmsAdminServiceClass {
       questionCount: 0,
     };
     this._topics.push(topic);
+    await this._syncUpsert('mcq_topics', {
+      id: topic.id,
+      slug: topic.slug,
+      name: topic.name,
+      category: topic.category,
+      description: topic.description,
+      icon: topic.icon,
+      display_order: topic.displayOrder,
+      is_published: topic.isPublished,
+      is_active: topic.isActive,
+      parent_id: topic.parentId ?? null,
+    });
     this._recordLocalAudit({
       actionType: 'CREATE_TOPIC',
       targetType: 'mcq_topic',
@@ -337,6 +425,18 @@ class LmsAdminServiceClass {
     await this.hydrate();
     const idx = this._topics.findIndex((t) => t.id === topic.id);
     if (idx !== -1) this._topics[idx] = topic;
+    await this._syncUpsert('mcq_topics', {
+      id: topic.id,
+      slug: topic.slug,
+      name: topic.name,
+      category: topic.category,
+      description: topic.description,
+      icon: topic.icon,
+      display_order: topic.displayOrder,
+      is_published: topic.isPublished,
+      is_active: topic.isActive,
+      parent_id: topic.parentId ?? null,
+    });
     this._recordLocalAudit({
       actionType: 'UPDATE_TOPIC',
       targetType: 'mcq_topic',
@@ -353,6 +453,10 @@ class LmsAdminServiceClass {
     this._questionSets = this._questionSets.filter((s) => !chIds.includes(s.chapterId));
     this._chapters = this._chapters.filter((c) => c.topicId !== topicId);
     this._topics = this._topics.filter((t) => t.id !== topicId);
+    await this._syncDeleteIn('mcq_questions', 'chapter_id', chIds);
+    await this._syncDeleteIn('mcq_question_sets', 'chapter_id', chIds);
+    await this._syncDelete('mcq_chapters', 'topic_id', topicId);
+    await this._syncDelete('mcq_topics', 'id', topicId);
     this._recordLocalAudit({
       actionType: 'DELETE_TOPIC',
       targetType: 'mcq_topic',
@@ -364,8 +468,44 @@ class LmsAdminServiceClass {
 
   async getChapters(topicId: string, publishedOnly = false): Promise<McqChapter[]> {
     await this.hydrate();
+    const [remoteChapters, remoteSets, remoteQuestions] = await Promise.all([
+      this._syncFetch('mcq_chapters', 'display_order'),
+      this._syncFetch('mcq_question_sets', 'created_at'),
+      this._syncFetch('mcq_questions', 'display_order'),
+    ]);
+    let changed = false;
+    if (remoteChapters && remoteChapters.length > 0) {
+      this._chapters = this._mergeById(this._chapters, remoteChapters.map(mcqChapterFromJson));
+      changed = true;
+    }
+    if (remoteSets && remoteSets.length > 0) {
+      this._questionSets = this._mergeById(
+        this._questionSets,
+        remoteSets.map(mcqQuestionSetFromJson)
+      );
+      changed = true;
+    }
+    if (remoteQuestions && remoteQuestions.length > 0) {
+      this._mcqQuestions = this._mergeById(
+        this._mcqQuestions,
+        remoteQuestions.map(lmsMcqQuestionFromJson)
+      );
+      changed = true;
+    }
+    if (changed) await this._persist();
+
     return this._chapters
-      .filter((c) => c.topicId === topicId && (!publishedOnly || c.isPublished))
+      .filter((c) => {
+        if (c.topicId !== topicId) return false;
+        if (!publishedOnly || c.isPublished) return true;
+        const hasPublishedQs = this._mcqQuestions.some(
+          (q) => q.chapterId === c.id && q.status === 'published'
+        );
+        const hasPublishedSets = this._questionSets.some(
+          (s) => s.chapterId === c.id && s.status === 'published'
+        );
+        return hasPublishedQs || hasPublishedSets;
+      })
       .map((c) => {
         const qCount = this._mcqQuestions.filter((q) => q.chapterId === c.id).length;
         const pubSets = this._questionSets.filter(
@@ -390,11 +530,20 @@ class LmsAdminServiceClass {
       slug: SizeFormatter.slugify(params.title),
       description: params.description ?? null,
       displayOrder: params.displayOrder ?? 1,
-      isPublished: params.isPublished ?? false,
+      isPublished: params.isPublished ?? true,
       questionCount: 0,
       publishedSetsCount: 0,
     };
     this._chapters.push(chapter);
+    await this._syncUpsert('mcq_chapters', {
+      id: chapter.id,
+      topic_id: chapter.topicId,
+      title: chapter.title,
+      slug: chapter.slug,
+      description: chapter.description,
+      display_order: chapter.displayOrder,
+      is_published: chapter.isPublished,
+    });
     this._recordLocalAudit({
       actionType: 'CREATE_CHAPTER',
       targetType: 'mcq_chapter',
@@ -416,6 +565,15 @@ class LmsAdminServiceClass {
     this._mcqQuestions = this._mcqQuestions.map((q) =>
       q.chapterId === chapter.id ? { ...q, status: nextStatus } : q
     );
+    await this._syncUpsert('mcq_chapters', {
+      id: chapter.id,
+      topic_id: chapter.topicId,
+      title: chapter.title,
+      slug: chapter.slug,
+      description: chapter.description,
+      display_order: chapter.displayOrder,
+      is_published: chapter.isPublished,
+    });
     await this._persist();
     DataSync.emit('mcq');
   }
@@ -425,6 +583,9 @@ class LmsAdminServiceClass {
     this._mcqQuestions = this._mcqQuestions.filter((q) => q.chapterId !== chapterId);
     this._questionSets = this._questionSets.filter((s) => s.chapterId !== chapterId);
     this._chapters = this._chapters.filter((c) => c.id !== chapterId);
+    await this._syncDelete('mcq_questions', 'chapter_id', chapterId);
+    await this._syncDelete('mcq_question_sets', 'chapter_id', chapterId);
+    await this._syncDelete('mcq_chapters', 'id', chapterId);
     await this._persist();
     DataSync.emit('mcq');
   }
@@ -453,8 +614,22 @@ class LmsAdminServiceClass {
     publishedOnly = false
   ): Promise<McqQuestionSet[]> {
     await this.hydrate();
+    const remoteSets = await this._syncFetch('mcq_question_sets', 'created_at');
+    if (remoteSets && remoteSets.length > 0) {
+      this._questionSets = this._mergeById(
+        this._questionSets,
+        remoteSets.map(mcqQuestionSetFromJson)
+      );
+      await this._persist();
+    }
     return this._questionSets
-      .filter((s) => s.chapterId === chapterId && (!publishedOnly || s.status === 'published'))
+      .filter((s) => {
+        if (s.chapterId !== chapterId) return false;
+        if (!publishedOnly || s.status === 'published') return true;
+        return this._mcqQuestions.some(
+          (q) => q.questionSetId === s.id && q.status === 'published'
+        );
+      })
       .map((s) => ({
         ...s,
         questionCount: this._mcqQuestions.filter((q) => q.questionSetId === s.id).length,
@@ -478,6 +653,15 @@ class LmsAdminServiceClass {
       publishedAt: new Date().toISOString(),
     };
     this._questionSets.push(set);
+    await this._syncUpsert('mcq_question_sets', {
+      id: set.id,
+      chapter_id: set.chapterId,
+      medium_id: set.mediumId,
+      version: set.version,
+      status: set.status,
+      created_at: set.createdAt,
+      published_at: set.publishedAt,
+    });
     await this._persist();
     DataSync.emit('mcq');
     return set;
@@ -490,12 +674,22 @@ class LmsAdminServiceClass {
       .map((s) => s.id);
     this._mcqQuestions = this._mcqQuestions.filter((q) => !setIds.includes(q.questionSetId));
     this._questionSets = this._questionSets.filter((s) => !setIds.includes(s.id));
+    await this._syncDeleteIn('mcq_questions', 'question_set_id', setIds);
+    await this._syncDeleteIn('mcq_question_sets', 'id', setIds);
     await this._persist();
     DataSync.emit('mcq');
   }
 
   async getQuestionsForSet(setId: string): Promise<LmsMcqQuestion[]> {
     await this.hydrate();
+    const remote = await this._syncFetch('mcq_questions', 'display_order');
+    if (remote && remote.length > 0) {
+      this._mcqQuestions = this._mergeById(
+        this._mcqQuestions,
+        remote.map(lmsMcqQuestionFromJson)
+      );
+      await this._persist();
+    }
     return this._mcqQuestions
       .filter((q) => q.questionSetId === setId)
       .sort((a, b) => a.displayOrder - b.displayOrder);
@@ -506,6 +700,14 @@ class LmsAdminServiceClass {
     languageCode: string
   ): Promise<LmsMcqQuestion[]> {
     await this.hydrate();
+    const remote = await this._syncFetch('mcq_questions', 'display_order');
+    if (remote && remote.length > 0) {
+      this._mcqQuestions = this._mergeById(
+        this._mcqQuestions,
+        remote.map(lmsMcqQuestionFromJson)
+      );
+      await this._persist();
+    }
     const normLang = languageCode.toLowerCase();
     const chapter = this._chapters.find((c) => c.id === chapterId);
     const chapterPublished = Boolean(chapter?.isPublished);
@@ -521,7 +723,25 @@ class LmsAdminServiceClass {
 
   async addMcqQuestion(q: LmsMcqQuestion): Promise<void> {
     await this.hydrate();
-    this._mcqQuestions.push({ ...q, id: q.id || uid() });
+    const item = { ...q, id: q.id || uid() };
+    this._mcqQuestions.push(item);
+    await this._syncUpsert('mcq_questions', {
+      id: item.id,
+      question_set_id: item.questionSetId,
+      chapter_id: item.chapterId,
+      question_key: item.questionKey,
+      question_text: item.questionText,
+      option_a: item.optionA,
+      option_b: item.optionB,
+      option_c: item.optionC,
+      option_d: item.optionD,
+      correct_option: item.correctOption,
+      explanation: item.explanation,
+      language: item.language,
+      difficulty: item.difficulty,
+      display_order: item.displayOrder,
+      status: item.status,
+    });
     await this._persist();
     DataSync.emit('mcq');
   }
@@ -530,6 +750,23 @@ class LmsAdminServiceClass {
     await this.hydrate();
     const idx = this._mcqQuestions.findIndex((x) => x.id === q.id);
     if (idx !== -1) this._mcqQuestions[idx] = q;
+    await this._syncUpsert('mcq_questions', {
+      id: q.id,
+      question_set_id: q.questionSetId,
+      chapter_id: q.chapterId,
+      question_key: q.questionKey,
+      question_text: q.questionText,
+      option_a: q.optionA,
+      option_b: q.optionB,
+      option_c: q.optionC,
+      option_d: q.optionD,
+      correct_option: q.correctOption,
+      explanation: q.explanation,
+      language: q.language,
+      difficulty: q.difficulty,
+      display_order: q.displayOrder,
+      status: q.status,
+    });
     await this._persist();
     DataSync.emit('mcq');
   }
@@ -537,6 +774,7 @@ class LmsAdminServiceClass {
   async deleteMcqQuestion(questionId: string, _setId: string): Promise<void> {
     await this.hydrate();
     this._mcqQuestions = this._mcqQuestions.filter((q) => q.id !== questionId);
+    await this._syncDelete('mcq_questions', 'id', questionId);
     await this._persist();
     DataSync.emit('mcq');
   }
@@ -544,6 +782,7 @@ class LmsAdminServiceClass {
   async clearMcqQuestionSet(setId: string): Promise<void> {
     await this.hydrate();
     this._mcqQuestions = this._mcqQuestions.filter((q) => q.questionSetId !== setId);
+    await this._syncDelete('mcq_questions', 'question_set_id', setId);
     await this._persist();
     DataSync.emit('mcq');
   }
@@ -570,8 +809,30 @@ class LmsAdminServiceClass {
       await this.clearMcqQuestionSet(targetSet.id);
     }
     const status = params.publishImmediately ? 'published' : 'draft';
+    if (params.publishImmediately) {
+      targetSet = { ...targetSet, status: 'published', publishedAt: new Date().toISOString() };
+      this._questionSets = this._questionSets.map((s) =>
+        s.id === targetSet!.id ? targetSet! : s
+      );
+      this._chapters = this._chapters.map((c) =>
+        c.id === params.chapterId ? { ...c, isPublished: true } : c
+      );
+      const ch = this._chapters.find((c) => c.id === params.chapterId);
+      if (ch) {
+        await this._syncUpsert('mcq_chapters', {
+          id: ch.id,
+          topic_id: ch.topicId,
+          title: ch.title,
+          slug: ch.slug,
+          description: ch.description,
+          display_order: ch.displayOrder,
+          is_published: true,
+        });
+      }
+    }
+    const insertedRows: Record<string, any>[] = [];
     for (const row of params.parsed.validQuestions) {
-      this._mcqQuestions.push({
+      const qObj: LmsMcqQuestion = {
         id: uid(),
         questionSetId: targetSet.id,
         chapterId: params.chapterId,
@@ -587,8 +848,27 @@ class LmsAdminServiceClass {
         difficulty: 'medium',
         displayOrder: row.displayOrder,
         status,
+      };
+      this._mcqQuestions.push(qObj);
+      insertedRows.push({
+        id: qObj.id,
+        question_set_id: qObj.questionSetId,
+        chapter_id: qObj.chapterId,
+        question_key: qObj.questionKey,
+        question_text: qObj.questionText,
+        option_a: qObj.optionA,
+        option_b: qObj.optionB,
+        option_c: qObj.optionC,
+        option_d: qObj.optionD,
+        correct_option: qObj.correctOption,
+        explanation: qObj.explanation,
+        language: qObj.language,
+        difficulty: qObj.difficulty,
+        display_order: qObj.displayOrder,
+        status: qObj.status,
       });
     }
+    await this._syncUpsert('mcq_questions', insertedRows);
     this._importLogs.unshift({
       id: uid(),
       topicId: params.topicId,
@@ -615,6 +895,14 @@ class LmsAdminServiceClass {
   // 3. Live Tests & Folders
   async getLiveTestFolders(): Promise<LiveTestFolder[]> {
     await this.hydrate();
+    const remote = await this._syncFetch('live_test_folders', 'created_at');
+    if (remote && remote.length > 0) {
+      this._liveTestFolders = this._mergeById(
+        this._liveTestFolders,
+        remote.map(liveTestFolderFromJson)
+      );
+      await this._persist();
+    }
     return [...this._liveTestFolders];
   }
 
@@ -629,6 +917,13 @@ class LmsAdminServiceClass {
       updatedAt: now,
     };
     this._liveTestFolders.push(folder);
+    await this._syncUpsert('live_test_folders', {
+      id: folder.id,
+      name: folder.name,
+      parent_id: folder.parentId ?? null,
+      created_at: folder.createdAt,
+      updated_at: folder.updatedAt,
+    });
     await this._persist();
     DataSync.emit('liveTests');
     return folder;
@@ -636,10 +931,18 @@ class LmsAdminServiceClass {
 
   async updateLiveTestFolder(folder: LiveTestFolder): Promise<void> {
     await this.hydrate();
+    const updated = { ...folder, name: folder.name.trim(), updatedAt: new Date().toISOString() };
     const idx = this._liveTestFolders.findIndex((f) => f.id === folder.id);
     if (idx !== -1) {
-      this._liveTestFolders[idx] = { ...folder, name: folder.name.trim(), updatedAt: new Date().toISOString() };
+      this._liveTestFolders[idx] = updated;
     }
+    await this._syncUpsert('live_test_folders', {
+      id: updated.id,
+      name: updated.name,
+      parent_id: updated.parentId ?? null,
+      created_at: updated.createdAt,
+      updated_at: updated.updatedAt,
+    });
     await this._persist();
     DataSync.emit('liveTests');
   }
@@ -657,16 +960,36 @@ class LmsAdminServiceClass {
         }
       }
     }
+    const delIds = Array.from(toDelete);
     this._liveTestFolders = this._liveTestFolders.filter((f) => !toDelete.has(f.id));
     this._liveTests = this._liveTests.map((t) =>
       t.folderId && toDelete.has(t.folderId) ? { ...t, folderId: null } : t
     );
+    await this._syncDeleteIn('live_test_folders', 'id', delIds);
     await this._persist();
     DataSync.emit('liveTests');
   }
 
   async getLiveTests(): Promise<LmsLiveTest[]> {
     await this.hydrate();
+    const [remoteTests, remoteQs] = await Promise.all([
+      this._syncFetch('live_tests', 'created_at'),
+      this._syncFetch('live_test_questions', 'display_order'),
+    ]);
+    let changed = false;
+    if (remoteTests && remoteTests.length > 0) {
+      this._liveTests = this._mergeById(this._liveTests, remoteTests.map(lmsLiveTestFromJson));
+      changed = true;
+    }
+    if (remoteQs && remoteQs.length > 0) {
+      this._liveTestQuestions = this._mergeById(
+        this._liveTestQuestions,
+        remoteQs.map(lmsLiveTestQuestionFromJson)
+      );
+      changed = true;
+    }
+    if (changed) await this._persist();
+
     return this._liveTests.map((t) => ({
       ...t,
       questionCount: this._liveTestQuestions.filter((q) => q.testId === t.id).length,
@@ -699,6 +1022,18 @@ class LmsAdminServiceClass {
       createdAt: new Date().toISOString(),
     };
     this._liveTests.unshift(t);
+    await this._syncUpsert('live_tests', {
+      id: t.id,
+      title: t.title,
+      description: t.description,
+      test_date: t.testDate,
+      status: t.status,
+      answers_released: t.answersReleased,
+      folder_id: t.folderId ?? null,
+      medium_code: t.mediumCode ?? 'en',
+      shuffle_questions: Boolean(t.shuffleQuestions),
+      created_at: t.createdAt,
+    });
     await this._persist();
     DataSync.emit('liveTests');
     return t;
@@ -707,12 +1042,26 @@ class LmsAdminServiceClass {
   async updateLiveTest(test: LmsLiveTest): Promise<void> {
     await this.hydrate();
     const idx = this._liveTests.findIndex((t) => t.id === test.id);
+    let saved = test;
     if (idx !== -1) {
       const prev = this._liveTests[idx];
       // Once a live test is closed, it cannot be re-opened or re-published
       const nextStatus = prev.status === 'closed' ? 'closed' : test.status;
-      this._liveTests[idx] = { ...test, status: nextStatus };
+      saved = { ...test, status: nextStatus };
+      this._liveTests[idx] = saved;
     }
+    await this._syncUpsert('live_tests', {
+      id: saved.id,
+      title: saved.title,
+      description: saved.description,
+      test_date: saved.testDate,
+      status: saved.status,
+      answers_released: saved.answersReleased,
+      folder_id: saved.folderId ?? null,
+      medium_code: saved.mediumCode ?? 'en',
+      shuffle_questions: Boolean(saved.shuffleQuestions),
+      created_at: saved.createdAt,
+    });
     await this._persist();
     DataSync.emit('liveTests');
   }
@@ -763,12 +1112,22 @@ class LmsAdminServiceClass {
     await this.hydrate();
     this._liveTests = this._liveTests.filter((t) => t.id !== testId);
     this._liveTestQuestions = this._liveTestQuestions.filter((q) => q.testId !== testId);
+    await this._syncDelete('live_test_questions', 'test_id', testId);
+    await this._syncDelete('live_tests', 'id', testId);
     await this._persist();
     DataSync.emit('liveTests');
   }
 
   async getLiveTestQuestions(testId: string): Promise<LmsLiveTestQuestion[]> {
     await this.hydrate();
+    const remote = await this._syncFetch('live_test_questions', 'display_order');
+    if (remote && remote.length > 0) {
+      this._liveTestQuestions = this._mergeById(
+        this._liveTestQuestions,
+        remote.map(lmsLiveTestQuestionFromJson)
+      );
+      await this._persist();
+    }
     return this._liveTestQuestions
       .filter((q) => q.testId === testId)
       .sort((a, b) => a.displayOrder - b.displayOrder);
@@ -776,7 +1135,21 @@ class LmsAdminServiceClass {
 
   async addLiveTestQuestion(q: LmsLiveTestQuestion): Promise<void> {
     await this.hydrate();
-    this._liveTestQuestions.push({ ...q, id: q.id || uid() });
+    const item = { ...q, id: q.id || uid() };
+    this._liveTestQuestions.push(item);
+    await this._syncUpsert('live_test_questions', {
+      id: item.id,
+      test_id: item.testId,
+      question_key: item.questionKey,
+      question_text: item.questionText,
+      option_a: item.optionA,
+      option_b: item.optionB,
+      option_c: item.optionC,
+      option_d: item.optionD,
+      correct_option: item.correctOption ?? null,
+      explanation: item.explanation ?? null,
+      display_order: item.displayOrder,
+    });
     await this._persist();
     DataSync.emit('liveTests');
   }
@@ -785,6 +1158,19 @@ class LmsAdminServiceClass {
     await this.hydrate();
     const idx = this._liveTestQuestions.findIndex((item) => item.id === q.id);
     if (idx !== -1) this._liveTestQuestions[idx] = q;
+    await this._syncUpsert('live_test_questions', {
+      id: q.id,
+      test_id: q.testId,
+      question_key: q.questionKey,
+      question_text: q.questionText,
+      option_a: q.optionA,
+      option_b: q.optionB,
+      option_c: q.optionC,
+      option_d: q.optionD,
+      correct_option: q.correctOption ?? null,
+      explanation: q.explanation ?? null,
+      display_order: q.displayOrder,
+    });
     await this._persist();
     DataSync.emit('liveTests');
   }
@@ -792,6 +1178,7 @@ class LmsAdminServiceClass {
   async deleteLiveTestQuestion(questionId: string): Promise<void> {
     await this.hydrate();
     this._liveTestQuestions = this._liveTestQuestions.filter((q) => q.id !== questionId);
+    await this._syncDelete('live_test_questions', 'id', questionId);
     await this._persist();
     DataSync.emit('liveTests');
   }
@@ -804,6 +1191,7 @@ class LmsAdminServiceClass {
     await this.hydrate();
     if (replaceExisting) {
       this._liveTestQuestions = this._liveTestQuestions.filter((q) => q.testId !== testId);
+      await this._syncDelete('live_test_questions', 'test_id', testId);
     }
     const existingCount = this._liveTestQuestions.filter((q) => q.testId === testId).length;
     const newQuestions: LmsLiveTestQuestion[] = parsed.validQuestions.map((row, idx) => ({
@@ -820,6 +1208,22 @@ class LmsAdminServiceClass {
       displayOrder: existingCount + idx + 1,
     }));
     this._liveTestQuestions.push(...newQuestions);
+    await this._syncUpsert(
+      'live_test_questions',
+      newQuestions.map((item) => ({
+        id: item.id,
+        test_id: item.testId,
+        question_key: item.questionKey,
+        question_text: item.questionText,
+        option_a: item.optionA,
+        option_b: item.optionB,
+        option_c: item.optionC,
+        option_d: item.optionD,
+        correct_option: item.correctOption ?? null,
+        explanation: item.explanation ?? null,
+        display_order: item.displayOrder,
+      }))
+    );
     await this._persist();
     DataSync.emit('liveTests');
     return newQuestions.length;
@@ -827,6 +1231,14 @@ class LmsAdminServiceClass {
 
   async getLiveTestSubmissions(testId: string): Promise<LmsLiveTestSubmission[]> {
     await this.hydrate();
+    const remote = await this._syncFetch('live_test_submissions', 'submitted_at');
+    if (remote && remote.length > 0) {
+      this._liveTestSubmissions = this._mergeById(
+        this._liveTestSubmissions,
+        remote.map(lmsLiveTestSubmissionFromJson)
+      );
+      await this._persist();
+    }
     return this._liveTestSubmissions
       .filter((s) => s.testId === testId)
       .sort((a, b) => b.marksObtained - a.marksObtained)
@@ -859,6 +1271,23 @@ class LmsAdminServiceClass {
     );
     if (existing) return;
     this._liveTestSubmissions.unshift(sub);
+    await this._syncUpsert('live_test_submissions', {
+      id: sub.id,
+      test_id: sub.testId,
+      user_id: sub.userId ?? null,
+      student_name: sub.studentName,
+      phone_number: sub.phoneNumber,
+      location: sub.location,
+      email: sub.email,
+      total_questions: sub.totalQuestions,
+      attempted_count: sub.attemptedCount,
+      correct_count: sub.correctCount,
+      wrong_count: sub.wrongCount,
+      marks_obtained: sub.marksObtained,
+      percentage: sub.percentage,
+      answers: sub.answers,
+      submitted_at: sub.submittedAt,
+    });
     await this._persist();
     DataSync.emit('liveTests');
   }
@@ -866,6 +1295,11 @@ class LmsAdminServiceClass {
   // 4. Notes & Folders
   async getNoteFolders(): Promise<NoteFolder[]> {
     await this.hydrate();
+    const remote = await this._syncFetch('note_folders', 'created_at');
+    if (remote && remote.length > 0) {
+      this._noteFolders = this._mergeById(this._noteFolders, remote.map(noteFolderFromJson));
+      await this._persist();
+    }
     return [...this._noteFolders];
   }
 
@@ -880,6 +1314,13 @@ class LmsAdminServiceClass {
       updatedAt: now,
     };
     this._noteFolders.push(folder);
+    await this._syncUpsert('note_folders', {
+      id: folder.id,
+      name: folder.name,
+      parent_id: folder.parentId ?? null,
+      created_at: folder.createdAt,
+      updated_at: folder.updatedAt,
+    });
     await this._persist();
     DataSync.emit('notes');
     return folder;
@@ -887,10 +1328,18 @@ class LmsAdminServiceClass {
 
   async updateNoteFolder(folder: NoteFolder): Promise<void> {
     await this.hydrate();
+    const updated = { ...folder, name: folder.name.trim(), updatedAt: new Date().toISOString() };
     const idx = this._noteFolders.findIndex((f) => f.id === folder.id);
     if (idx !== -1) {
-      this._noteFolders[idx] = { ...folder, name: folder.name.trim(), updatedAt: new Date().toISOString() };
+      this._noteFolders[idx] = updated;
     }
+    await this._syncUpsert('note_folders', {
+      id: updated.id,
+      name: updated.name,
+      parent_id: updated.parentId ?? null,
+      created_at: updated.createdAt,
+      updated_at: updated.updatedAt,
+    });
     await this._persist();
     DataSync.emit('notes');
   }
@@ -908,16 +1357,26 @@ class LmsAdminServiceClass {
         }
       }
     }
+    const delIds = Array.from(toDelete);
     this._noteFolders = this._noteFolders.filter((f) => !toDelete.has(f.id));
     this._pdfMaterials = this._pdfMaterials.map((n) =>
       n.folderId && toDelete.has(n.folderId) ? { ...n, folderId: null } : n
     );
+    await this._syncDeleteIn('note_folders', 'id', delIds);
     await this._persist();
     DataSync.emit('notes');
   }
 
   async getNotes(): Promise<PdfMaterial[]> {
     await this.hydrate();
+    const remote = await this._syncFetch('pdf_materials', 'created_at');
+    if (remote && remote.length > 0) {
+      this._pdfMaterials = this._mergeById(
+        this._pdfMaterials,
+        remote.map(pdfMaterialFromJson)
+      );
+      await this._persist();
+    }
     return [...this._pdfMaterials];
   }
 
@@ -925,6 +1384,24 @@ class LmsAdminServiceClass {
     await this.hydrate();
     const created = { ...note, id: note.id || uid() };
     this._pdfMaterials.unshift(created);
+    await this._syncUpsert('pdf_materials', {
+      id: created.id,
+      title: created.title,
+      description: created.description,
+      category_code: created.categoryCode,
+      storage_path: created.storagePath,
+      pdf_url: created.pdfUrl,
+      file_size: created.fileSize,
+      pages_count: created.pagesCount,
+      is_free: created.isFree,
+      download_count: created.downloadCount,
+      allow_download: created.allowDownload,
+      is_previewable: created.isPreviewable,
+      folder_id: created.folderId ?? null,
+      medium_code: created.mediumCode ?? 'en',
+      is_published: created.isPublished !== false,
+      created_at: created.createdAt,
+    });
     await this._persist();
     DataSync.emit('notes');
     return created;
@@ -934,6 +1411,24 @@ class LmsAdminServiceClass {
     await this.hydrate();
     const idx = this._pdfMaterials.findIndex((n) => n.id === note.id);
     if (idx !== -1) this._pdfMaterials[idx] = note;
+    await this._syncUpsert('pdf_materials', {
+      id: note.id,
+      title: note.title,
+      description: note.description,
+      category_code: note.categoryCode,
+      storage_path: note.storagePath,
+      pdf_url: note.pdfUrl,
+      file_size: note.fileSize,
+      pages_count: note.pagesCount,
+      is_free: note.isFree,
+      download_count: note.downloadCount,
+      allow_download: note.allowDownload,
+      is_previewable: note.isPreviewable,
+      folder_id: note.folderId ?? null,
+      medium_code: note.mediumCode ?? 'en',
+      is_published: note.isPublished !== false,
+      created_at: note.createdAt,
+    });
     await this._persist();
     DataSync.emit('notes');
   }
@@ -941,6 +1436,7 @@ class LmsAdminServiceClass {
   async deletePdfMaterial(noteId: string): Promise<void> {
     await this.hydrate();
     this._pdfMaterials = this._pdfMaterials.filter((n) => n.id !== noteId);
+    await this._syncDelete('pdf_materials', 'id', noteId);
     await this._persist();
     DataSync.emit('notes');
   }

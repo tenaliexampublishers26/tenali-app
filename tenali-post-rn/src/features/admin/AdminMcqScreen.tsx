@@ -186,7 +186,7 @@ export const AdminMcqScreen: React.FC = () => {
       await createChapter({
         topicId: currentFolderId,
         title: chapterTitle.trim(),
-        isPublished: false,
+        isPublished: true,
       });
     }
     setChapters(await getChapters(currentFolderId));
@@ -385,7 +385,15 @@ export const AdminMcqScreen: React.FC = () => {
         <View style={styles.breadcrumbBar}>
           <TouchableOpacity
             style={styles.backPill}
-            onPress={() => openFolder(currentFolder?.parentId ?? null)}
+            onPress={() => {
+              if (selectedChapter) {
+                setSelectedChapter(null);
+                setCurrentSetId(null);
+                setQuestions([]);
+              } else {
+                openFolder(currentFolder?.parentId ?? null);
+              }
+            }}
           >
             <Ionicons name="arrow-back" size={16} color={AppColors.primaryNavy} />
             <Text style={styles.backPillText}>Back</Text>
@@ -394,97 +402,110 @@ export const AdminMcqScreen: React.FC = () => {
             <TouchableOpacity onPress={() => openFolder(null)}>
               <Text style={styles.backPillText}>Root</Text>
             </TouchableOpacity>
-            {breadcrumbTrail.map((crumb, idx) => (
-              <React.Fragment key={crumb.id}>
-                <Ionicons name="chevron-forward" size={14} color={AppColors.textMuted} />
-                <TouchableOpacity
-                  disabled={idx === breadcrumbTrail.length - 1}
-                  onPress={() => openFolder(crumb.id)}
-                >
-                  <Text
-                    style={
-                      idx === breadcrumbTrail.length - 1
-                        ? styles.breadcrumbActive
-                        : styles.backPillText
-                    }
+            {breadcrumbTrail.map((crumb, idx) => {
+              const isLast = !selectedChapter && idx === breadcrumbTrail.length - 1;
+              return (
+                <React.Fragment key={crumb.id}>
+                  <Ionicons name="chevron-forward" size={14} color={AppColors.textMuted} />
+                  <TouchableOpacity
+                    disabled={isLast}
+                    onPress={() => openFolder(crumb.id)}
                   >
-                    {crumb.name}
-                  </Text>
-                </TouchableOpacity>
-              </React.Fragment>
-            ))}
+                    <Text
+                      style={
+                        isLast
+                          ? styles.breadcrumbActive
+                          : styles.backPillText
+                      }
+                    >
+                      {crumb.name}
+                    </Text>
+                  </TouchableOpacity>
+                </React.Fragment>
+              );
+            })}
+            {selectedChapter && (
+              <>
+                <Ionicons name="chevron-forward" size={14} color={AppColors.textMuted} />
+                <Text style={styles.breadcrumbActive}>{selectedChapter.title}</Text>
+              </>
+            )}
           </ScrollView>
         </View>
       )}
 
       <ScrollView contentContainerStyle={styles.scroll}>
-        <AdminSectionHeader
-          title={currentFolder ? `Subfolders in "${currentFolder.name}"` : '1. MCQ Folders'}
-          actionLabel={currentFolder ? '+ Subfolder' : '+ Folder'}
-          onAction={() => {
-            setEditingFolder(null);
-            setFolderName('');
-            setFolderModal(true);
-          }}
-        />
-
-        <View style={{ gap: 8, marginBottom: 14 }}>
-          {childFolders.map((folder) => {
-            const subCount = topics.filter((t) => t.parentId === folder.id).length;
-            return (
-              <TouchableOpacity
-                key={folder.id}
-                style={[AppStyles.card, styles.folderRow]}
-                onPress={() => openFolder(folder.id)}
-              >
-                <View style={styles.folderIcon}>
-                  <Ionicons name="folder" size={22} color={AppColors.goldGradientEnd} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.chapterTitle}>{folder.name}</Text>
-                  <Text style={styles.chapterMeta}>
-                    {subCount > 0 ? `${subCount} Subfolders • ` : ''}
-                    {folder.chapterCount} Chapters • {folder.questionCount} Qs
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  style={styles.iconBtn}
-                  onPress={() => {
-                    setEditingFolder(folder);
-                    setFolderName(folder.name);
-                    setFolderModal(true);
-                  }}
-                >
-                  <Ionicons name="pencil-outline" size={18} color={AppColors.primaryNavy} />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.iconBtn}
-                  onPress={() =>
-                    confirmDelete(
-                      'Delete Folder?',
-                      `Delete "${folder.name}" and all subfolders/chapters inside?`,
-                      async () => {
-                        await deleteTopicTree(folder.id);
-                        if (currentFolderId === folder.id) openFolder(folder.parentId ?? null);
-                      }
-                    )
-                  }
-                >
-                  <Ionicons name="trash-outline" size={18} color={AppColors.errorRed} />
-                </TouchableOpacity>
-                <Ionicons name="chevron-forward" size={18} color={AppColors.textMuted} />
-              </TouchableOpacity>
-            );
-          })}
-          {childFolders.length === 0 && !currentFolderId && (
-            <Text style={styles.emptyHint}>No MCQ folders yet. Tap "+ Folder" to create one.</Text>
-          )}
-        </View>
-
-        {currentFolderId && (
+        {!selectedChapter && (
           <>
             <AdminSectionHeader
-              title="2. Chapters"
+              title={currentFolder ? `Subfolders in "${currentFolder.name}"` : 'MCQ Folders'}
+              actionLabel={currentFolder ? '+ Subfolder' : '+ Folder'}
+              onAction={() => {
+                setEditingFolder(null);
+                setFolderName('');
+                setFolderModal(true);
+              }}
+            />
+
+            <View style={{ gap: 8, marginBottom: 14 }}>
+              {childFolders.map((folder) => {
+                const subCount = topics.filter((t) => t.parentId === folder.id).length;
+                return (
+                  <TouchableOpacity
+                    key={folder.id}
+                    style={[AppStyles.card, styles.folderRow]}
+                    onPress={() => openFolder(folder.id)}
+                  >
+                    <View style={styles.folderIcon}>
+                      <Ionicons name="folder" size={22} color={AppColors.goldGradientEnd} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.chapterTitle}>{folder.name}</Text>
+                      <Text style={styles.chapterMeta}>
+                        {subCount > 0 ? `${subCount} Subfolders • ` : ''}
+                        {folder.chapterCount} Chapters • {folder.questionCount} Qs
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.iconBtn}
+                      onPress={() => {
+                        setEditingFolder(folder);
+                        setFolderName(folder.name);
+                        setFolderModal(true);
+                      }}
+                    >
+                      <Ionicons name="pencil-outline" size={18} color={AppColors.primaryNavy} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.iconBtn}
+                      onPress={() =>
+                        confirmDelete(
+                          'Delete Folder?',
+                          `Delete "${folder.name}" and all subfolders/chapters inside?`,
+                          async () => {
+                            await deleteTopicTree(folder.id);
+                            if (currentFolderId === folder.id) openFolder(folder.parentId ?? null);
+                          }
+                        )
+                      }
+                    >
+                      <Ionicons name="trash-outline" size={18} color={AppColors.errorRed} />
+                    </TouchableOpacity>
+                    <Ionicons name="chevron-forward" size={18} color={AppColors.textMuted} />
+                  </TouchableOpacity>
+                );
+              })}
+              {childFolders.length === 0 && !currentFolderId && (
+                <Text style={styles.emptyHint}>No MCQ folders yet. Tap "+ Folder" to create one.</Text>
+              )}
+            </View>
+          </>
+        )}
+
+        {currentFolderId && !selectedChapter && (
+          <>
+            <AdminSectionHeader
+              title={`Chapters in "${currentFolder?.name}"`}
               actionLabel="+ Chapter"
               onAction={() => {
                 setEditingChapter(null);
@@ -494,11 +515,10 @@ export const AdminMcqScreen: React.FC = () => {
             />
             <View style={{ gap: 8, marginBottom: 14 }}>
               {chapters.map((ch) => {
-                const active = selectedChapter?.id === ch.id;
                 return (
                   <TouchableOpacity
                     key={ch.id}
-                    style={[AppStyles.card, styles.chapterRow, active && styles.chapterActive]}
+                    style={[AppStyles.card, styles.chapterRow]}
                     onPress={() => selectChapter(ch)}
                   >
                     <View style={{ flex: 1 }}>
@@ -510,7 +530,6 @@ export const AdminMcqScreen: React.FC = () => {
                         const updated = { ...ch, isPublished: !ch.isPublished };
                         await updateChapter(updated);
                         if (currentFolderId) setChapters(await getChapters(currentFolderId));
-                        if (selectedChapter?.id === ch.id) setSelectedChapter(updated);
                       }}
                     >
                       <StatusBadge
@@ -534,10 +553,6 @@ export const AdminMcqScreen: React.FC = () => {
                         confirmDelete('Delete Chapter?', ch.title, async () => {
                           await deleteChapter(ch.id);
                           setChapters(await getChapters(currentFolderId));
-                          if (selectedChapter?.id === ch.id) {
-                            setSelectedChapter(null);
-                            setQuestions([]);
-                          }
                         })
                       }
                     >
@@ -557,7 +572,7 @@ export const AdminMcqScreen: React.FC = () => {
 
         {selectedChapter && (
           <>
-            <AdminSectionHeader title="3. Available Mediums & Upload JSON" />
+            <AdminSectionHeader title={`Mediums (Languages) in "${selectedChapter.title}"`} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.medRow}>
               {chapterSets.map((set) => {
                 const m = mediums.find((med) => med.id === set.mediumId);

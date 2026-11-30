@@ -378,7 +378,7 @@ class AdminServiceClass {
             folderId: 'vfolder-playlist-sub',
             chapterId: null,
             title: 'YouTube Playlist Series',
-            description: 'Embedded playlist — plays inside Tenali Post only',
+            description: 'Embedded playlist — plays inside TENALI POST only',
             videoUrl: 'https://youtube.com/playlist?list=PLPwBFLWshzsk&si=McHZcBT5o1POZNil',
             thumbnailUrl: null,
             duration: 'Playlist',

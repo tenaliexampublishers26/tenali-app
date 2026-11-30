@@ -13,7 +13,7 @@ export interface LanguageMeta {
 }
 
 export const AppConstants = {
-  appName: 'Tenali Post',
+  appName: 'TENALI POST',
   appTagline: 'Learn • Prepare • Succeed',
   appSubtext: 'Excellence in Postal & Competitive Exams',
 

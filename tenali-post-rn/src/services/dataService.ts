@@ -199,10 +199,13 @@ class DataServiceClass {
     ]);
 
     const publishedLmsTests: LiveTest[] = lmsTests
-      .filter((t) => t.status === 'published')
+      .filter((t) => t.status === 'published' || t.status === 'closed')
       .map((t) => {
+        const isClosed = t.status === 'closed';
         const start = new Date(t.testDate || t.createdAt);
-        const end = new Date(start.getTime() + 7 * 24 * 3600 * 1000);
+        const end = isClosed
+          ? new Date(Date.now() - 60 * 1000)
+          : new Date(start.getTime() + 7 * 24 * 3600 * 1000);
         return {
           id: t.id,
           title: t.title,

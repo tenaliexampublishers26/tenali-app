@@ -48,7 +48,7 @@ export const AdminDashboardScreen: React.FC = () => {
           <Ionicons name="lock-closed" size={52} color={AppColors.errorRed} />
           <Text style={styles.deniedTitle}>Administrator Access Required</Text>
           <Text style={styles.deniedSub}>
-            Only the authorized Tenali Post administrator can access this console.
+            Only the authorized TENALI POST administrator can access this console.
           </Text>
         </View>
       </View>
@@ -65,7 +65,7 @@ export const AdminDashboardScreen: React.FC = () => {
 
         <AdminSectionHeader
           title="Platform Overview"
-          subtitle="Live metrics across Tenali Post LMS"
+          subtitle="Live metrics across TENALI POST LMS"
         />
         <View style={styles.statsGrid}>
           <AdminStatCard

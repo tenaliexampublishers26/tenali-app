@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { DataSync } from '../core/utils/dataSync';
 import { ImportParseResult } from '../core/utils/mcqImportParser';
 import {
   defaultLmsSettings,
@@ -171,6 +172,28 @@ export const LmsAdminProvider: React.FC<{ children: React.ReactNode }> = ({
       setIsLoading(false);
     }
   };
+
+  const syncingRef = useRef(false);
+
+  useEffect(() => {
+    loadOverview();
+    return DataSync.subscribe((topic) => {
+      if (syncingRef.current) return;
+      if (
+        topic === 'all' ||
+        topic === 'mcq' ||
+        topic === 'exams' ||
+        topic === 'liveTests' ||
+        topic === 'notes' ||
+        topic === 'settings'
+      ) {
+        syncingRef.current = true;
+        loadOverview().finally(() => {
+          syncingRef.current = false;
+        });
+      }
+    });
+  }, []);
 
   const loadPublicSettings = async () => {
     try {

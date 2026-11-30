@@ -56,7 +56,7 @@ export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
         <Ionicons name="construct-outline" size={56} color={AppColors.secondaryMaroon} />
         <Text style={styles.maintTitle}>Portal Under Maintenance</Text>
         <Text style={styles.maintSub}>
-          We are upgrading Tenali Post with new departmental exam materials. Please check back shortly.
+          We are upgrading TENALI POST with new departmental exam materials. Please check back shortly.
         </Text>
       </View>
     );
@@ -116,7 +116,7 @@ export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
               <View style={styles.liveDot} />
               <Text style={styles.livePillText}>LIVE MOCK TESTS</Text>
             </View>
-            <Text style={styles.liveTitle}>All-India Departmental Mock Tests</Text>
+            <Text style={styles.liveTitle}>TENALI POST Free Mock Test</Text>
             <Text style={styles.liveSub}>
               Attempt timed & untimed tests and check your All-India Merit Rank.
             </Text>
@@ -130,32 +130,32 @@ export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
       <View style={styles.grid}>
         {settings.mcqEnabled && (
           <QuickModuleCard
-            icon="checkmark-done-circle"
-            title="MCQ Practice"
-            subtitle="Chapter-wise & Bilingual"
-            color={AppColors.primaryNavy}
+            icon="checkmark-done"
+            title={'MCQ\nPractice'}
+            colors={['#E4405F', '#D92B4E']}
+            accentColor="#D92B4E"
             onPress={() => onSelectTab('McqTab')}
           />
         )}
         <QuickModuleCard
-          icon="document-text"
-          title="Study Notes"
-          subtitle="Protected PDF Guides"
-          color={AppColors.successGreen}
+          icon="book"
+          title={'Study\nNotes'}
+          colors={['#6E4F32', '#523820']}
+          accentColor="#523820"
           onPress={() => onSelectTab('NotesTab')}
         />
         <QuickModuleCard
-          icon="play-circle"
-          title="Video Lessons"
-          subtitle="Concept Classes"
-          color={AppColors.infoBlue}
+          icon="play"
+          title={'Video\nLessons'}
+          colors={['#2563EB', '#1D4ED8']}
+          accentColor="#1D4ED8"
           onPress={() => onSelectTab('VideosTab')}
         />
         <QuickModuleCard
           icon="notifications"
-          title="Announcements"
-          subtitle="Exam Circulars"
-          color={AppColors.goldBell}
+          title={'Exam\nAnnouncements'}
+          colors={['#32B768', '#1F9650']}
+          accentColor="#1F9650"
           onPress={() => navigation.navigate('Notifications')}
         />
       </View>
@@ -166,16 +166,30 @@ export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
 const QuickModuleCard: React.FC<{
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
-  subtitle: string;
-  color: string;
+  colors: [string, string];
+  accentColor: string;
   onPress: () => void;
-}> = ({ icon, title, subtitle, color, onPress }) => (
-  <TouchableOpacity style={[AppStyles.card, styles.moduleCard]} onPress={onPress}>
-    <View style={[styles.moduleIcon, { backgroundColor: `${color}15` }]}>
-      <Ionicons name={icon} size={24} color={color} />
-    </View>
-    <Text style={styles.moduleTitle}>{title}</Text>
-    <Text style={styles.moduleSub}>{subtitle}</Text>
+}> = ({ icon, title, colors, accentColor, onPress }) => (
+  <TouchableOpacity style={styles.moduleTouch} activeOpacity={0.88} onPress={onPress}>
+    <LinearGradient
+      colors={colors}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={styles.moduleCard}
+    >
+      <Text style={styles.moduleTitle} numberOfLines={2}>
+        {title}
+      </Text>
+      <View style={styles.moduleFooter}>
+        <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
+        <View style={styles.moduleBadgeWrap}>
+          <View style={styles.moduleCircleDecor} />
+          <View style={styles.moduleIconBadge}>
+            <Ionicons name={icon} size={20} color={accentColor} />
+          </View>
+        </View>
+      </View>
+    </LinearGradient>
   </TouchableOpacity>
 );
 
@@ -239,14 +253,55 @@ const styles = StyleSheet.create({
   liveSub: { color: '#FEE2E2', fontSize: 12 },
   sectionHeading: { fontSize: 16, fontWeight: '600', color: AppColors.primaryNavy },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  moduleCard: { width: '48%', padding: 14, gap: 6 },
-  moduleIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
+  moduleTouch: {
+    width: '48%',
+    borderRadius: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  moduleCard: {
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    minHeight: 118,
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+  },
+  moduleTitle: {
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: '600',
+    color: AppColors.surfaceWhite,
+  },
+  moduleFooter: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginTop: 12,
+  },
+  moduleBadgeWrap: {
+    position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  moduleTitle: { fontSize: 15, fontWeight: '600', color: AppColors.primaryNavy },
-  moduleSub: { fontSize: 12, color: AppColors.textSecondary },
+  moduleCircleDecor: {
+    position: 'absolute',
+    top: -8,
+    right: -6,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+  },
+  moduleIconBadge: {
+    width: 40,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

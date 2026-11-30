@@ -105,7 +105,7 @@ export const ProfileScreen: React.FC = () => {
 
         <TouchableOpacity style={styles.logoutBtn} onPress={handleSignOut}>
           <Ionicons name="log-out-outline" size={20} color={AppColors.secondaryMaroon} />
-          <Text style={styles.logoutText}>Sign Out of Tenali Post</Text>
+          <Text style={styles.logoutText}>Sign Out of TENALI POST</Text>
         </TouchableOpacity>
       </ScrollView>
     </View>

@@ -276,9 +276,13 @@ export const LiveTestsScreen: React.FC = () => {
                     </Text>
                   </TouchableOpacity>
                 )
+              ) : ended ? (
+                <View style={[AppStyles.outlinedButton, { opacity: 0.6 }]}>
+                  <Text style={AppStyles.outlinedButtonText}>Test Closed</Text>
+                </View>
               ) : (
                 <TouchableOpacity
-                  style={[AppStyles.primaryButton, ended && { backgroundColor: AppColors.primaryNavy }]}
+                  style={AppStyles.primaryButton}
                   onPress={() => handleStart(item)}
                 >
                   <Text style={AppStyles.primaryButtonText}>

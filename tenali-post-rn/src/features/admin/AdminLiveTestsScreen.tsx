@@ -60,7 +60,6 @@ export const AdminLiveTestsScreen: React.FC = () => {
     deleteLiveTestFolder,
     createLiveTest,
     updateLiveTest,
-    duplicateAndShuffleLiveTest,
     deleteLiveTest,
     getLiveTestQuestions,
     addLiveTestQuestion,
@@ -474,20 +473,6 @@ export const AdminLiveTestsScreen: React.FC = () => {
                   <Text style={styles.smallBtnText}>
                     Shuffle: {t.shuffleQuestions ? 'ON' : 'OFF'}
                   </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.smallBtn}
-                  onPress={async () => {
-                    const created = await duplicateAndShuffleLiveTest(t.id);
-                    if (created) {
-                      Alert.alert(
-                        'Shuffled Copy Created',
-                        `"${created.title}" is saved as Draft with shuffled MCQs.`
-                      );
-                    }
-                  }}
-                >
-                  <Text style={styles.smallBtnText}>Duplicate & Shuffle</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
