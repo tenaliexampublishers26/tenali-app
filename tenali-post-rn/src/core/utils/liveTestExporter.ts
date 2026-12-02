@@ -94,11 +94,11 @@ export const LiveTestExporter = {
           <style>
             @page { size: landscape; margin: 14mm; }
             body { font-family: Arial, Helvetica, sans-serif; padding: 16px; color: #0F172A; }
-            h1 { font-size: 20px; font-weight: 700; color: #0B2545; margin: 0 0 4px 0; text-transform: uppercase; }
+            h1 { font-size: 20px; font-weight: 700; color: #9E1B20; margin: 0 0 4px 0; text-transform: uppercase; }
             h2 { font-size: 14px; font-weight: 600; color: #0F172A; margin: 0 0 6px 0; }
             .meta { font-size: 11px; color: #475569; margin: 2px 0; }
             table { width: 100%; border-collapse: collapse; font-size: 10.5px; margin-top: 12px; }
-            th { background-color: #0B2545; color: #FFFFFF; padding: 7px 6px; text-align: left; font-weight: 600; }
+            th { background-color: #9E1B20; color: #FFFFFF; padding: 7px 6px; text-align: left; font-weight: 600; }
             td { padding: 6px; border-bottom: 1px solid #E2E8F0; }
             tr:nth-child(even) { background-color: #F8FAFC; }
           </style>

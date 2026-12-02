@@ -13,6 +13,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { AppColors, AppStyles } from '../../core/theme';
 import { useMcq } from '../../providers/McqContext';
+import { useAuth } from '../../providers/AuthContext';
+import { StreakService } from '../../services/streakService';
 import { getOptionText } from '../../models';
 
 export const McqPracticeScreen: React.FC = () => {
@@ -40,10 +42,19 @@ export const McqPracticeScreen: React.FC = () => {
     resetPractice,
   } = useMcq();
 
+  const { user } = useAuth();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
 
   const answeredCount = Object.keys(userAnswers).length;
+
+  const openSummary = () => {
+    setPaletteOpen(false);
+    setSummaryOpen(true);
+    if (answeredCount > 0) {
+      StreakService.recordPractice(user?.id);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -206,7 +217,7 @@ export const McqPracticeScreen: React.FC = () => {
             </Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity style={styles.navNextBtn} onPress={() => setSummaryOpen(true)}>
+          <TouchableOpacity style={styles.navNextBtn} onPress={openSummary}>
             <Text style={styles.navNextText}>Finish ✓</Text>
           </TouchableOpacity>
         )}
@@ -289,10 +300,7 @@ export const McqPracticeScreen: React.FC = () => {
 
             <TouchableOpacity
               style={styles.submitFullBtn}
-              onPress={() => {
-                setPaletteOpen(false);
-                setSummaryOpen(true);
-              }}
+              onPress={openSummary}
             >
               <Ionicons name="paper-plane-outline" size={16} color="#fff" />
               <Text style={styles.submitFullText}>

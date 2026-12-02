@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState } from 'react';
 import { isProfileComplete, isUserAdmin, UserProfile } from '../models';
 import { AuthService } from '../services/authService';
+import { StreakService } from '../services/streakService';
 
 interface AuthContextValue {
   user: UserProfile | null;
@@ -37,6 +38,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const restored = await AuthService.restoreSession();
       setUser(restored);
+      if (restored) {
+        StreakService.recordDailyVisit(restored.id);
+      }
     } catch (e: any) {
       setErrorMessage(e?.message ?? String(e));
     } finally {
@@ -50,6 +54,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const loggedIn = await AuthService.signInWithPassword(email, password);
       setUser(loggedIn);
+      await StreakService.recordLogin(loggedIn.id);
       return true;
     } catch (e: any) {
       setErrorMessage(e?.message ?? String(e));
@@ -65,6 +70,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const created = await AuthService.signUp(fullName, email, password);
       setUser(created);
+      await StreakService.recordLogin(created.id);
       return true;
     } catch (e: any) {
       const msg = e?.message ?? String(e);

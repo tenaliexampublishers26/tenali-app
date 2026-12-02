@@ -13,6 +13,7 @@ import { AppColors, AppStyles } from '../../core/theme';
 import { TenaliTopAppBar } from '../../shared/TenaliTopAppBar';
 import { useLiveTest } from '../../providers/LiveTestContext';
 import { useAuth } from '../../providers/AuthContext';
+import { StreakService } from '../../services/streakService';
 import { getOptionText } from '../../models';
 
 export const LiveTestRunnerScreen: React.FC = () => {
@@ -63,6 +64,7 @@ export const LiveTestRunnerScreen: React.FC = () => {
       );
       setSubmitModalOpen(false);
       if (sub) {
+        StreakService.recordPractice(user?.id);
         navigation.replace('LiveTestResult', {
           submission: sub,
           test: currentTest,

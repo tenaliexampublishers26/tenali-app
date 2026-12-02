@@ -52,7 +52,7 @@ export const TenaliTopAppBar: React.FC<Props> = ({
                 {title || AppConstants.appName}
               </Text>
               {!title && (
-                <Text style={styles.subtitle}>India Post Exam Prep</Text>
+                <Text style={styles.subtitle}>Free Coaching • 2027</Text>
               )}
             </View>
           </View>
@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 11,
     fontWeight: '600',
-    color: AppColors.textSecondary,
+    color: '#1E293B',
   },
   rightRow: {
     flexDirection: 'row',

@@ -20,6 +20,9 @@ import { SupabaseService } from '../../services/supabaseService';
 const SPLASH_BG = require('../../../assets/images/splash_bg.jpg');
 const LOGO_IMG = require('../../../assets/images/tenali_post_logo.png');
 
+// Set to true to re-enable the splash screen
+export const ENABLE_SPLASH_SCREEN = false;
+
 const SPLASH_DURATION_MS = 4000;
 const PROGRESS_TRACK_WIDTH = 240;
 
@@ -36,6 +39,7 @@ export const SplashScreen: React.FC = () => {
   const isCompact = width < 400;
 
   useEffect(() => {
+    if (!ENABLE_SPLASH_SCREEN) return;
     Animated.parallel([
       Animated.timing(introAnim, {
         toValue: 1,
@@ -61,7 +65,9 @@ export const SplashScreen: React.FC = () => {
   useEffect(() => {
     let mounted = true;
     const init = async () => {
-      const minDelay = new Promise<void>((r) => setTimeout(r, SPLASH_DURATION_MS));
+      const minDelay = ENABLE_SPLASH_SCREEN
+        ? new Promise<void>((r) => setTimeout(r, SPLASH_DURATION_MS))
+        : Promise.resolve();
       const maxWait = new Promise<void>((r) => setTimeout(r, SPLASH_DURATION_MS));
       const initWork = (async () => {
         try {
@@ -95,6 +101,10 @@ export const SplashScreen: React.FC = () => {
     inputRange: [0, 1],
     outputRange: [18, 0],
   });
+
+  if (!ENABLE_SPLASH_SCREEN) {
+    return <View style={{ flex: 1, backgroundColor: AppColors.bgWarm }} />;
+  }
 
   return (
     <View style={styles.root}>

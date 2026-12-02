@@ -172,6 +172,12 @@ export const AdminDashboardScreen: React.FC = () => {
             onPress={() => navigation.navigate('AdminContent')}
           />
           <AdminMenuRow
+            icon="images-outline"
+            title="Home Banners"
+            subtitle="Upload 1st Ranker, Festival & Notice carousel posters"
+            onPress={() => navigation.navigate('AdminHomeBanners')}
+          />
+          <AdminMenuRow
             icon="megaphone-outline"
             title="Announcements & Circulars"
             subtitle="Publish notifications to all aspirants"

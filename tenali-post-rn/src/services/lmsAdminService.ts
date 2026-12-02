@@ -94,7 +94,7 @@ class LmsAdminServiceClass {
   }
 
   private async _syncFetch(table: string, orderCol?: string): Promise<any[] | null> {
-    if (!this._hasLiveAuthSession || !SupabaseService.client) return null;
+    if (!SupabaseService.client) return null;
     try {
       let q: any = SupabaseService.client.from(table).select();
       if (orderCol) q = q.order(orderCol);
@@ -113,7 +113,10 @@ class LmsAdminServiceClass {
     if (!this._hasLiveAuthSession || !SupabaseService.client) return;
     if (Array.isArray(rows) && rows.length === 0) return;
     try {
-      await SupabaseService.client.from(table).upsert(rows);
+      const { error } = await SupabaseService.client.from(table).upsert(rows);
+      if (error) {
+        console.warn(`[LmsAdminService] upsert ${table} warning:`, error.message);
+      }
     } catch {
       // ignore missing table or RLS notice
     }
@@ -544,6 +547,42 @@ class LmsAdminServiceClass {
       display_order: chapter.displayOrder,
       is_published: chapter.isPublished,
     });
+    const updatedSets = this._questionSets.filter((s) => s.chapterId === chapter.id);
+    if (updatedSets.length > 0) {
+      await this._syncUpsert(
+        'mcq_question_sets',
+        updatedSets.map((s) => ({
+          id: s.id,
+          chapter_id: s.chapterId,
+          medium_id: s.mediumId,
+          status: s.status,
+          published_at: chapter.isPublished ? s.publishedAt || new Date().toISOString() : null,
+        }))
+      );
+    }
+    const updatedQuestions = this._mcqQuestions.filter((q) => q.chapterId === chapter.id);
+    if (updatedQuestions.length > 0) {
+      await this._syncUpsert(
+        'mcq_questions',
+        updatedQuestions.map((q) => ({
+          id: q.id,
+          question_set_id: q.questionSetId,
+          chapter_id: q.chapterId,
+          question_key: q.questionKey,
+          question_text: q.questionText,
+          option_a: q.optionA,
+          option_b: q.optionB,
+          option_c: q.optionC,
+          option_d: q.optionD,
+          correct_option: q.correctOption,
+          explanation: q.explanation,
+          language: q.language,
+          difficulty: q.difficulty,
+          display_order: q.displayOrder,
+          status: q.status,
+        }))
+      );
+    }
     this._recordLocalAudit({
       actionType: 'CREATE_CHAPTER',
       targetType: 'mcq_chapter',
@@ -574,6 +613,42 @@ class LmsAdminServiceClass {
       display_order: chapter.displayOrder,
       is_published: chapter.isPublished,
     });
+    const updatedSets = this._questionSets.filter((s) => s.chapterId === chapter.id);
+    if (updatedSets.length > 0) {
+      await this._syncUpsert(
+        'mcq_question_sets',
+        updatedSets.map((s) => ({
+          id: s.id,
+          chapter_id: s.chapterId,
+          medium_id: s.mediumId,
+          status: s.status,
+          published_at: chapter.isPublished ? s.publishedAt || new Date().toISOString() : null,
+        }))
+      );
+    }
+    const updatedQuestions = this._mcqQuestions.filter((q) => q.chapterId === chapter.id);
+    if (updatedQuestions.length > 0) {
+      await this._syncUpsert(
+        'mcq_questions',
+        updatedQuestions.map((q) => ({
+          id: q.id,
+          question_set_id: q.questionSetId,
+          chapter_id: q.chapterId,
+          question_key: q.questionKey,
+          question_text: q.questionText,
+          option_a: q.optionA,
+          option_b: q.optionB,
+          option_c: q.optionC,
+          option_d: q.optionD,
+          correct_option: q.correctOption,
+          explanation: q.explanation,
+          language: q.language,
+          difficulty: q.difficulty,
+          display_order: q.displayOrder,
+          status: q.status,
+        }))
+      );
+    }
     await this._persist();
     DataSync.emit('mcq');
   }
@@ -614,12 +689,26 @@ class LmsAdminServiceClass {
     publishedOnly = false
   ): Promise<McqQuestionSet[]> {
     await this.hydrate();
-    const remoteSets = await this._syncFetch('mcq_question_sets', 'created_at');
+    const [remoteSets, remoteQuestions] = await Promise.all([
+      this._syncFetch('mcq_question_sets', 'created_at'),
+      this._syncFetch('mcq_questions', 'display_order'),
+    ]);
+    let changed = false;
     if (remoteSets && remoteSets.length > 0) {
       this._questionSets = this._mergeById(
         this._questionSets,
         remoteSets.map(mcqQuestionSetFromJson)
       );
+      changed = true;
+    }
+    if (remoteQuestions && remoteQuestions.length > 0) {
+      this._mcqQuestions = this._mergeById(
+        this._mcqQuestions,
+        remoteQuestions.map(lmsMcqQuestionFromJson)
+      );
+      changed = true;
+    }
+    if (changed) {
       await this._persist();
     }
     return this._questionSets
@@ -700,12 +789,28 @@ class LmsAdminServiceClass {
     languageCode: string
   ): Promise<LmsMcqQuestion[]> {
     await this.hydrate();
-    const remote = await this._syncFetch('mcq_questions', 'display_order');
+    const [remote, remoteChapters] = await Promise.all([
+      this._syncFetch('mcq_questions', 'display_order'),
+      this._chapters.some((c) => c.id === chapterId)
+        ? Promise.resolve(null)
+        : this._syncFetch('mcq_chapters', 'display_order'),
+    ]);
+    let changed = false;
     if (remote && remote.length > 0) {
       this._mcqQuestions = this._mergeById(
         this._mcqQuestions,
         remote.map(lmsMcqQuestionFromJson)
       );
+      changed = true;
+    }
+    if (remoteChapters && remoteChapters.length > 0) {
+      this._chapters = this._mergeById(
+        this._chapters,
+        remoteChapters.map(mcqChapterFromJson)
+      );
+      changed = true;
+    }
+    if (changed) {
       await this._persist();
     }
     const normLang = languageCode.toLowerCase();

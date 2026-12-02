@@ -10,8 +10,8 @@ export const AppFonts = {
 
 export const AppColors = {
   // Official Brand Colors
-  primaryNavy: '#0B2545',
-  primaryDark: '#07182C',
+  primaryNavy: '#9E1B20',
+  primaryDark: '#6E0F14',
   secondaryMaroon: '#C81D25',
   secondaryMaroonLight: '#E53935',
 

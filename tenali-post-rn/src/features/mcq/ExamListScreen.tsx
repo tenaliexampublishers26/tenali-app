@@ -52,6 +52,8 @@ export const ExamListScreen: React.FC = () => {
         data={exams}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
+        refreshing={isLoading}
+        onRefresh={loadExams}
         ListHeaderComponent={
           <View style={styles.header}>
             <Text style={styles.title}>Select Exam Cadre</Text>
