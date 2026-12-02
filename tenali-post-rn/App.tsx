@@ -38,6 +38,7 @@ import { AdminAuditLogScreen } from './src/features/admin/AdminAuditLogScreen';
 import { AdminContentScreen } from './src/features/admin/AdminContentScreen';
 import { AdminVideosScreen } from './src/features/admin/AdminVideosScreen';
 import { AdminHomeBannersScreen } from './src/features/admin/AdminHomeBannersScreen';
+import { AdminSuggestionsScreen } from './src/features/admin/AdminSuggestionsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -166,6 +167,7 @@ export default function App() {
             <Stack.Screen name="AdminContent" component={AdminContentScreen} />
             <Stack.Screen name="AdminVideos" component={AdminVideosScreen} />
             <Stack.Screen name="AdminHomeBanners" component={AdminHomeBannersScreen} />
+            <Stack.Screen name="AdminSuggestions" component={AdminSuggestionsScreen} />
           </Stack.Navigator>
         </NavigationContainer>
       </AppProviders>

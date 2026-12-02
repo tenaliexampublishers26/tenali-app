@@ -178,6 +178,12 @@ export const AdminDashboardScreen: React.FC = () => {
             onPress={() => navigation.navigate('AdminHomeBanners')}
           />
           <AdminMenuRow
+            icon="chatbox-ellipses-outline"
+            title="User Suggestions"
+            subtitle="Read feedback & suggestions with aspirant profile details"
+            onPress={() => navigation.navigate('AdminSuggestions')}
+          />
+          <AdminMenuRow
             icon="megaphone-outline"
             title="Announcements & Circulars"
             subtitle="Publish notifications to all aspirants"

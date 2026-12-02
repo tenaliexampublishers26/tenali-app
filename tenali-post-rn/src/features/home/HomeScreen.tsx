@@ -17,8 +17,10 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AppColors, AppStyles } from '../../core/theme';
 import { DataSync } from '../../core/utils/dataSync';
 import { useAuth } from '../../providers/AuthContext';
+import { useLiveTest } from '../../providers/LiveTestContext';
 import { useLmsAdmin } from '../../providers/LmsAdminContext';
 import { useNotifications } from '../../providers/NotificationContext';
+import { isLiveTestOngoing } from '../../models';
 import { WordmarkFooter } from '../../shared/WordmarkFooter';
 import { TestimonialMarquee } from '../../shared/TestimonialMarquee';
 import {
@@ -45,7 +47,8 @@ interface Props {
 export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
   const navigation = useNavigation<any>();
   const { user, isAdmin } = useAuth();
-  const { settings, loadPublicSettings } = useLmsAdmin();
+  const { liveTests, loadLiveTests } = useLiveTest();
+  const { settings, liveTests: lmsLiveTests, loadPublicSettings, loadOverview } = useLmsAdmin();
   const { loadAnnouncements } = useNotifications();
   const [streakStats, setStreakStats] = useState<UserStreakStats>({
     loginCount: 0,
@@ -69,6 +72,8 @@ export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
 
   const refreshHome = useCallback(async () => {
     loadPublicSettings();
+    loadOverview();
+    loadLiveTests();
     loadAnnouncements(user?.id, isAdmin);
     HomeBannerService.fetchActiveBanners()
       .then((list) => setCustomBanners(list))
@@ -173,6 +178,11 @@ export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
     }
   };
 
+  const hasActiveLiveTest =
+    settings.liveTestEnabled &&
+    (liveTests.some((t) => isLiveTestOngoing(t)) ||
+      lmsLiveTests.some((t) => t.status === 'live'));
+
   const defaultHeroSlides = [
     ...(settings.liveTestEnabled
       ? [
@@ -182,7 +192,7 @@ export const HomeScreen: React.FC<Props> = ({ onSelectTab }) => {
             pillBorder: 'rgba(255, 255, 255, 0.25)',
             pillTextColor: '#FFFFFF',
             pillLabel: 'LIVE MOCK TESTS',
-            showPulseDot: true,
+            showPulseDot: hasActiveLiveTest,
             title: 'TENALI POST Free Mock Test',
             subtitle: 'Attempt timed & untimed tests and check your All-India Merit Rank.',
             subtitleColor: '#CBD5E1',

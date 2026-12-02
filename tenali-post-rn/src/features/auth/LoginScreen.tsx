@@ -90,7 +90,7 @@ export const LoginScreen: React.FC = () => {
           <View style={styles.heroCard}>
             <LogoHeader size={72} showText darkText />
             <Text style={styles.heroSubtitle}>
-              India Post Departmental Exam Preparation Portal
+              Free Postal LDCE Preparation App
             </Text>
           </View>
 
